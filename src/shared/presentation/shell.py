@@ -13,11 +13,14 @@ from src.shared.presentation.app_context import AppContext
 from src.shared.presentation.theme import (
     COLOR_ACENTO,
     COLOR_ACENTO_2,
+    COLOR_ACENTO_SUAVE,
+    COLOR_BORDE,
     COLOR_FONDO,
     COLOR_PELIGRO,
     COLOR_SUPERFICIE,
     COLOR_TEXTO,
     COLOR_TEXTO_SUAVE,
+    COLOR_TEXTO_TARJETA,
 )
 from src.shared.presentation.widgets import avisar, campo_texto, fecha_larga
 
@@ -34,13 +37,15 @@ class AppShell(ft.Column):
 
         self._barra = ft.ProgressBar(
             value=0,
-            height=8,
-            border_radius=6,
+            height=10,
+            border_radius=8,
             color=COLOR_ACENTO_2,
-            bgcolor=ft.Colors.with_opacity(0.08, ft.Colors.WHITE),
+            bgcolor=ft.Colors.with_opacity(0.18, COLOR_ACENTO),
         )
-        self._porcentaje = ft.Text("0%", size=20, weight=ft.FontWeight.W_800, color=COLOR_ACENTO_2)
-        self._detalle_progreso = ft.Text("", size=11.5, color=COLOR_TEXTO_SUAVE)
+        self._porcentaje = ft.Text(
+            "0%", size=24, weight=ft.FontWeight.W_900, color=COLOR_ACENTO_2, font_family="JetBrains Mono"
+        )
+        self._detalle_progreso = ft.Text("", size=11.5, color=COLOR_TEXTO_SUAVE, font_family="JetBrains Mono")
         self._btn_sync = ft.IconButton(
             icon=ft.Icons.CLOUD_SYNC,
             icon_color=COLOR_TEXTO_SUAVE,
@@ -57,7 +62,7 @@ class AppShell(ft.Column):
         self._nav = ft.NavigationBar(
             selected_index=0,
             bgcolor=COLOR_SUPERFICIE,
-            indicator_color=ft.Colors.with_opacity(0.18, COLOR_ACENTO),
+            indicator_color=COLOR_ACENTO_SUAVE,
             label_behavior=ft.NavigationBarLabelBehavior.ALWAYS_SHOW,
             destinations=[
                 ft.NavigationBarDestination(
@@ -68,7 +73,7 @@ class AppShell(ft.Column):
                 ft.NavigationBarDestination(
                     icon=ft.Icons.FLAG_OUTLINED,
                     selected_icon=ft.Icons.FLAG,
-                    label="Proyectos",
+                    label="Deadlines",
                 ),
                 ft.NavigationBarDestination(
                     icon=ft.Icons.NOTE_ALT_OUTLINED,
@@ -108,20 +113,18 @@ class AppShell(ft.Column):
                                 controls=[
                                     ft.Text(
                                         "CAOS",
-                                        size=28,
-                                        weight=ft.FontWeight.W_900,
+                                        size=30,
+                                        weight=ft.FontWeight.BOLD,
+                                        font_family="Orbitron",
+                                        style=ft.TextStyle(letter_spacing=1.2),
                                         color=COLOR_TEXTO,
                                     ),
-                                    ft.Container(
-                                        bgcolor=ft.Colors.with_opacity(0.18, COLOR_ACENTO),
-                                        border_radius=8,
-                                        padding=ft.Padding.symmetric(horizontal=7, vertical=2),
-                                        content=ft.Text(
-                                            "3.0",
-                                            size=11,
-                                            weight=ft.FontWeight.W_800,
-                                            color=COLOR_ACENTO,
-                                        ),
+                                     ft.Text(
+                                        "3.0",
+                                        size=14,
+                                        weight=ft.FontWeight.W_800,
+                                        font_family="Orbitron",
+                                        color="#E53935",
                                     ),
                                 ],
                             ),
@@ -138,8 +141,20 @@ class AppShell(ft.Column):
             margin=ft.Margin.only(left=18, right=18, top=4, bottom=8),
             padding=14,
             border_radius=18,
-            bgcolor=COLOR_SUPERFICIE,
-            border=ft.Border.all(1, ft.Colors.with_opacity(0.06, ft.Colors.WHITE)),
+            gradient=ft.LinearGradient(
+                begin=ft.Alignment.TOP_LEFT,
+                end=ft.Alignment.BOTTOM_RIGHT,
+                colors=[COLOR_TEXTO_TARJETA, COLOR_ACENTO_SUAVE],
+            ),
+            border=ft.Border.all(1, COLOR_BORDE),
+            shadow=[
+                ft.BoxShadow(
+                    blur_radius=18,
+                    spread_radius=1,
+                    color=ft.Colors.with_opacity(0.10, COLOR_ACENTO),
+                    offset=(0, 5),
+                )
+            ],
             content=ft.Column(
                 spacing=8,
                 controls=[
@@ -152,8 +167,8 @@ class AppShell(ft.Column):
                                 controls=[
                                     ft.Text(
                                         "Progreso de hoy",
-                                        size=13,
-                                        weight=ft.FontWeight.W_600,
+                                        size=14,
+                                        weight=ft.FontWeight.W_700,
                                         color=COLOR_TEXTO,
                                     ),
                                     self._detalle_progreso,
@@ -200,7 +215,9 @@ class AppShell(ft.Column):
             f"{progreso.completadas_hoy} completadas · {progreso.pendientes} pendientes"
         )
         self._btn_sync.tooltip = (
-            f"Sincronizar · {pendientes} pendientes" if pendientes else "Sincronizar · todo al día"
+            f"Sincronizar · {pendientes} pendientes"
+            if pendientes
+            else "Sincronizar · todo al día"
         )
 
         try:
@@ -221,7 +238,7 @@ class AppShell(ft.Column):
         detalle = ft.Text(
             (
                 f"{total} registros pendientes\n"
-                f"· Proyectos: {pendientes['deadlines']}\n"
+                f"· Deadlines: {pendientes['deadlines']}\n"
                 f"· Tareas: {pendientes['tareas']}\n"
                 f"· Notas: {pendientes['notas']}"
             ),
@@ -444,7 +461,7 @@ class AppShell(ft.Column):
         pendientes = self.ctx.sync.pendientes()
         detalle.value = (
             f"{sum(pendientes.values())} registros pendientes\n"
-            f"· Proyectos: {pendientes['deadlines']}\n"
+            f"· Deadlines: {pendientes['deadlines']}\n"
             f"· Tareas: {pendientes['tareas']}\n"
             f"· Notas: {pendientes['notas']}"
         )

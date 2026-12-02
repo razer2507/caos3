@@ -1,4 +1,4 @@
-"""Vista de proyectos / deadlines (UI Flet)."""
+"""Vista de Deadlines / deadlines (UI Flet)."""
 
 from __future__ import annotations
 
@@ -18,12 +18,14 @@ from src.shared.presentation.app_context import AppContext
 from src.shared.presentation.theme import (
     COLOR_ACENTO,
     COLOR_ACENTO_2,
+    COLOR_BORDE,
     COLOR_EXITO,
     COLOR_PELIGRO,
     COLOR_TEXTO,
     COLOR_TEXTO_SUAVE,
 )
 from src.shared.presentation.widgets import (
+    DeslizarCompletar,
     abrir_selector_rango,
     actualizar_selector_periodo,
     avisar,
@@ -39,6 +41,9 @@ from src.shared.presentation.widgets import (
 
 logger = logging.getLogger(__name__)
 
+# Días límite para considerar un proyecto "urgente" (banda y halo rosados).
+UMBRAL_URGENCIA_DIAS = 2
+
 
 class DeadlinesView(ft.Column):
     def __init__(self, ctx: AppContext) -> None:
@@ -47,6 +52,7 @@ class DeadlinesView(ft.Column):
         self._periodo: Periodo | None = Periodo.SEMANAL
         self._desde: date | None = None
         self._hasta: date | None = None
+        self._celebrando = False
         self._lista = ft.Column(spacing=10)
 
         self._selector_periodo = selector_periodo(
@@ -75,7 +81,7 @@ class DeadlinesView(ft.Column):
 
         self.controls = [
             encabezado(
-                "Proyectos",
+                "Deadlines",
                 "Hitos con fecha límite y su avance real.",
                 [
                     ft.IconButton(
@@ -112,7 +118,8 @@ class DeadlinesView(ft.Column):
 
     # ------------------------------------------------------------- eventos
     def _on_cambio(self, _payload=None) -> None:
-        self.refrescar()
+        if not self._celebrando:
+            self.refrescar()
 
     def _cambiar_periodo(self, valor: str) -> None:
         self._desde = None
@@ -181,7 +188,7 @@ class DeadlinesView(ft.Column):
                 self._lista.controls.append(
                     estado_vacio(
                         ft.Icons.EVENT_BUSY,
-                        "Sin proyectos en este plazo",
+                        "Sin Deadlines en este plazo",
                         "Ajusta las fechas límite o cambia el rango.",
                     )
                 )
@@ -189,7 +196,7 @@ class DeadlinesView(ft.Column):
                 self._lista.controls.append(
                     estado_vacio(
                         ft.Icons.EVENT_BUSY,
-                        f"Sin proyectos en vista {self._periodo.etiqueta.lower()}",
+                        f"Sin Deadlines en vista {self._periodo.etiqueta.lower()}",
                         "Ajusta las fechas límite o cambia el periodo.",
                     )
                 )
@@ -197,7 +204,7 @@ class DeadlinesView(ft.Column):
                 self._lista.controls.append(
                     estado_vacio(
                         ft.Icons.FLAG,
-                        "Sin proyectos todavía",
+                        "Sin Deadlines todavía",
                         "Crea un hito con fecha límite y agrúpale tareas.",
                     )
                 )
@@ -215,6 +222,19 @@ class DeadlinesView(ft.Column):
 
     def _tarjeta(self, deadline: Deadline, progreso) -> ft.Container:
         dias = deadline.dias_restantes()
+        # Urgencia: queda poco tiempo (<= 2 días) o ya venció y NO está hecho.
+        urgencia = (
+            not deadline.completado
+            and dias is not None
+            and dias <= UMBRAL_URGENCIA_DIAS
+        )
+        if deadline.completado:
+            acento = COLOR_EXITO
+        elif urgencia:
+            acento = COLOR_PELIGRO
+        else:
+            acento = COLOR_ACENTO
+
         if deadline.completado:
             estado = chip("Completado", icono=ft.Icons.CHECK_CIRCLE, color=COLOR_EXITO)
         elif dias is None:
@@ -235,8 +255,25 @@ class DeadlinesView(ft.Column):
             value=progreso.porcentaje,
             height=6,
             border_radius=4,
-            color=COLOR_EXITO if deadline.completado else COLOR_ACENTO,
-            bgcolor=ft.Colors.with_opacity(0.08, ft.Colors.WHITE),
+            color=acento,
+            bgcolor=ft.Colors.with_opacity(0.18, COLOR_ACENTO),
+        )
+
+        contenedor = tarjeta(
+            ft.Container(),
+            borde=(
+                ft.Colors.with_opacity(0.55, COLOR_PELIGRO)
+                if urgencia
+                else COLOR_BORDE
+            ),
+            resplandor=COLOR_PELIGRO if urgencia else None,
+        )
+
+        deslizador = DeslizarCompletar(
+            completada=deadline.completado,
+            texto="Desliza para completar proyecto",
+            on_complete=lambda d=deadline, c=contenedor: self._alternar(d, True, c),
+            on_reabrir=lambda d=deadline, c=contenedor: self._alternar(d, False, c),
         )
 
         contenido = ft.Column(
@@ -246,18 +283,13 @@ class DeadlinesView(ft.Column):
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     spacing=6,
                     controls=[
-                        ft.Checkbox(
-                            value=deadline.completado,
-                            active_color=COLOR_EXITO,
-                            on_change=lambda e, d=deadline: self._alternar(d),
-                        ),
                         ft.Column(
                             expand=True,
                             spacing=4,
                             controls=[
                                 ft.Text(
                                     deadline.titulo,
-                                    size=15,
+                                    size=15.5,
                                     weight=ft.FontWeight.W_700,
                                     color=COLOR_TEXTO_SUAVE if deadline.completado else COLOR_TEXTO,
                                     style=(
@@ -280,7 +312,7 @@ class DeadlinesView(ft.Column):
                             icon=ft.Icons.DELETE_OUTLINE,
                             icon_size=17,
                             tooltip="Eliminar",
-                            icon_color=ft.Colors.with_opacity(0.6, COLOR_PELIGRO),
+                            icon_color=ft.Colors.with_opacity(0.85, "#C3445C"),
                             on_click=lambda e, d=deadline: self._eliminar(d),
                         ),
                     ],
@@ -293,9 +325,11 @@ class DeadlinesView(ft.Column):
                             f"{progreso.hechas}/{progreso.total}",
                             size=11,
                             color=COLOR_TEXTO_SUAVE,
+                            font_family="JetBrains Mono",
                         ),
                     ],
                 ),
+                deslizador,
             ],
         )
 
@@ -311,13 +345,53 @@ class DeadlinesView(ft.Column):
                 ),
             )
 
-        return tarjeta(contenido)
+        banda = ft.Container(
+            left=0,
+            top=2,
+            bottom=2,
+            width=4,
+            border_radius=2,
+            bgcolor=acento,
+        )
+        contenedor.content = ft.Stack(
+            controls=[
+                ft.Container(padding=ft.Padding.only(left=12), content=contenido),
+                banda,
+            ]
+        )
+        return contenedor
 
-    def _alternar(self, deadline: Deadline) -> None:
+    def _alternar(self, deadline: Deadline, valor: bool, contenedor: ft.Container) -> None:
+        self._celebrando = True
         try:
-            self.ctx.deadlines.alternar(deadline.id)
+            if valor != deadline.completado:
+                self.ctx.deadlines.alternar(deadline.id)
         except CaosError as exc:
             avisar(self.page, str(exc), error=True)
+            self._celebrando = False
+            self.refrescar()
+            return
+
+        if valor:
+            self.page.run_task(self._celebrar, contenedor)
+            self.page.run_task(self._celebrar_proyecto)
+        else:
+            self._celebrando = False
+            self.refrescar()
+
+    async def _celebrar_proyecto(self) -> None:
+        try:
+            await self.ctx.effects.explosion_proyecto()
+        finally:
+            self._celebrando = False
+            self.refrescar()
+
+    async def _celebrar(self, contenedor: ft.Container) -> None:
+        try:
+            await self.ctx.effects.celebrar(contenedor)
+        finally:
+            self._celebrando = False
+            self.refrescar()
 
     def _eliminar(self, deadline: Deadline) -> None:
         def confirmar(_e) -> None:

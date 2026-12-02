@@ -10,6 +10,9 @@ from src.domains.tareas.models.value_objects import Prioridad
 from src.shared.presentation.theme import (
     COLOR_ACENTO,
     COLOR_ACENTO_2,
+    COLOR_BORDE,
+    COLOR_EXITO,
+    COLOR_EXITO_SUAVE,
     COLOR_PELIGRO,
     COLOR_SUPERFICIE,
     COLOR_SUPERFICIE_ALT,
@@ -42,11 +45,41 @@ DIAS = (
 )
 
 COLORES_PRIORIDAD = {
-    Prioridad.IMPORTANTE_URGENTE: COLOR_PELIGRO,
-    Prioridad.IMPORTANTE_NO_URGENTE: "#F5B942",
-    Prioridad.NO_IMPORTANTE_URGENTE: "#4AA8FF",
-    Prioridad.NO_IMPORTANTE_NO_URGENTE: "#8B93A7",
+    Prioridad.IMPORTANTE_URGENTE: "#C3445C",
+    Prioridad.IMPORTANTE_NO_URGENTE: "#A77900",
+    Prioridad.NO_IMPORTANTE_URGENTE: "#2477A8",
+    Prioridad.NO_IMPORTANTE_NO_URGENTE: "#5E6572",
 }
+
+# Cada prioridad tiene su propio fondo pastel, borde y resplandor. El color de
+# borde es más saturado que el fondo para que el glow se lea sobre el tema claro.
+COLORES_FONDO_PRIORIDAD = {
+    Prioridad.IMPORTANTE_URGENTE: "#FFD1D8",
+    Prioridad.IMPORTANTE_NO_URGENTE: "#FFF2B8",
+    Prioridad.NO_IMPORTANTE_URGENTE: "#CFEAFF",
+    Prioridad.NO_IMPORTANTE_NO_URGENTE: "#E9EAEE",
+}
+COLORES_BORDE_PRIORIDAD = {
+    Prioridad.IMPORTANTE_URGENTE: "#F29AAC",
+    Prioridad.IMPORTANTE_NO_URGENTE: "#E5C45C",
+    Prioridad.NO_IMPORTANTE_URGENTE: "#82C7EF",
+    Prioridad.NO_IMPORTANTE_NO_URGENTE: "#BFC3CD",
+}
+COLORES_RESPLANDOR_PRIORIDAD = {
+    Prioridad.IMPORTANTE_URGENTE: "#F49AB0",
+    Prioridad.IMPORTANTE_NO_URGENTE: "#EFD16A",
+    Prioridad.NO_IMPORTANTE_URGENTE: "#83CBF3",
+    Prioridad.NO_IMPORTANTE_NO_URGENTE: "#C5C9D4",
+}
+
+
+def estilo_tarjeta_prioridad(prioridad: Prioridad) -> tuple[str, str, str]:
+    """Devuelve ``(fondo, borde, resplandor)`` para la tarjeta de una tarea."""
+    return (
+        COLORES_FONDO_PRIORIDAD[prioridad],
+        COLORES_BORDE_PRIORIDAD[prioridad],
+        COLORES_RESPLANDOR_PRIORIDAD[prioridad],
+    )
 
 
 def fecha_larga(dia: date | None = None) -> str:
@@ -73,7 +106,11 @@ def hace_cuanto(momento: datetime) -> str:
 def avisar(page: ft.Page, mensaje: str, *, error: bool = False) -> None:
     page.show_dialog(
         ft.SnackBar(
-            content=ft.Text(mensaje, color=ft.Colors.WHITE),
+            content=ft.Text(
+                mensaje,
+                color=ft.Colors.WHITE if error else COLOR_TEXTO,
+                weight=ft.FontWeight.W_600,
+            ),
             bgcolor=COLOR_PELIGRO if error else COLOR_SUPERFICIE_ALT,
             duration=2600,
         )
@@ -92,7 +129,7 @@ def encabezado(
                 expand=True,
                 controls=[
                     ft.Text(
-                        titulo, size=24, weight=ft.FontWeight.W_800, color=COLOR_TEXTO
+                        titulo, size=26, weight=ft.FontWeight.W_800, color=COLOR_TEXTO
                     ),
                     ft.Text(subtitulo, size=12.5, color=COLOR_TEXTO_SUAVE),
                 ],
@@ -106,13 +143,15 @@ def pill_prioridad(prioridad: Prioridad) -> ft.Container:
     color = COLORES_PRIORIDAD[prioridad]
     return ft.Container(
         bgcolor=ft.Colors.with_opacity(0.16, color),
+        border=ft.Border.all(1, ft.Colors.with_opacity(0.35, color)),
         border_radius=20,
-        padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+        padding=ft.Padding.symmetric(horizontal=9, vertical=3),
         tooltip=f"{prioridad.codigo} · {prioridad.etiqueta} ({prioridad.descripcion})",
         content=ft.Text(
-            prioridad.codigo,
-            size=11,
-            weight=ft.FontWeight.W_700,
+            f"{prioridad.codigo} · {prioridad.descripcion}",
+            size=10.5,
+            weight=ft.FontWeight.W_800,
+            font_family="JetBrains Mono",
             color=color,
         ),
     )
@@ -124,7 +163,7 @@ def chip(
     controles: list[ft.Control] = []
     if icono:
         controles.append(ft.Icon(icono, size=12, color=color))
-    controles.append(ft.Text(texto, size=11, color=color, weight=ft.FontWeight.W_500))
+    controles.append(ft.Text(texto, size=11, color=color, weight=ft.FontWeight.W_500, font_family="JetBrains Mono"))
     return ft.Container(
         bgcolor=ft.Colors.with_opacity(0.12, color),
         border_radius=20,
@@ -156,14 +195,217 @@ def estado_vacio(icono: ft.IconData, titulo: str, subtitulo: str) -> ft.Containe
     )
 
 
-def tarjeta(contenido: ft.Control, *, padding: int = 14) -> ft.Container:
+def tarjeta(
+    contenido: ft.Control,
+    *,
+    padding: int = 14,
+    fondo: str = COLOR_SUPERFICIE,
+    borde: str = COLOR_BORDE,
+    resplandor: str | None = None,
+) -> ft.Container:
+    """Tarjeta base con sombra suave; con ``resplandor`` brilla en su color."""
+    if resplandor:
+        sombra = [
+            ft.BoxShadow(
+                blur_radius=22,
+                spread_radius=2,
+                color=ft.Colors.with_opacity(0.34, resplandor),
+                offset=(0, 5),
+            ),
+            ft.BoxShadow(
+                blur_radius=7,
+                spread_radius=0,
+                color=ft.Colors.with_opacity(0.22, resplandor),
+                offset=(0, 2),
+            ),
+        ]
+        grosor = 1.4
+    else:
+        sombra = [
+            ft.BoxShadow(
+                blur_radius=14,
+                spread_radius=0,
+                color=ft.Colors.with_opacity(0.08, COLOR_TEXTO),
+                offset=(0, 4),
+            )
+        ]
+        grosor = 1
+
     return ft.Container(
-        bgcolor=COLOR_SUPERFICIE,
-        border_radius=16,
+        bgcolor=fondo,
+        border_radius=18,
         padding=padding,
-        border=ft.Border.all(1, ft.Colors.with_opacity(0.06, ft.Colors.WHITE)),
+        border=ft.Border.all(grosor, borde),
+        shadow=sombra,
         content=contenido,
     )
+
+
+class DeslizarCompletar(ft.Container):
+    """Barra que se desliza para completar una tarea.
+
+    El ancho real se mide con ``on_size_change``; el pulsador se limita a ese
+    ancho. Si se suelta pasando el 80 % del recorrido, se ejecuta
+    ``on_complete``. Cuando la tarea ya está completada, el pulsador arranca a
+    la derecha y hay que deslizarlo al extremo izquierdo para reabrirla.
+    """
+
+    ALTO = 48
+    PADDING = 5
+    UMBRAL = 0.8
+
+    def __init__(
+        self,
+        *,
+        completada: bool = False,
+        texto: str = "Desliza para completar",
+        on_complete=None,
+        on_reabrir=None,
+    ) -> None:
+        super().__init__()
+        self._completada = completada
+        self._texto = texto
+        self._on_complete = on_complete
+        self._on_reabrir = on_reabrir
+        self._ancho = 0
+        self._max_desplazamiento = 0
+        self._tamano_control = self.ALTO - self.PADDING * 2
+
+        self._label = ft.Text(
+            texto,
+            size=11.5,
+            weight=ft.FontWeight.W_600,
+            color=COLOR_TEXTO_SUAVE,
+            max_lines=1,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
+        self._icono = ft.Icon(
+            ft.Icons.CHEVRON_RIGHT, size=18, color=ft.Colors.WHITE
+        )
+        self._boton = ft.Container(
+            width=self._tamano_control,
+            height=self._tamano_control,
+            border_radius=self._tamano_control / 2,
+            bgcolor=COLOR_ACENTO,
+            alignment=ft.Alignment.CENTER,
+            content=self._icono,
+        )
+        self._control = ft.GestureDetector(
+            left=self.PADDING,
+            top=self.PADDING,
+            on_horizontal_drag_update=self._al_arrastrar,
+            on_horizontal_drag_end=self._al_soltar,
+            content=self._boton,
+        )
+
+        self.expand = True
+        self.height = self.ALTO
+        self.border_radius = self.ALTO / 2
+        self.clip_behavior = ft.ClipBehavior.ANTI_ALIAS
+        self.animate = ft.Animation(250, ft.AnimationCurve.EASE_OUT)
+        self.on_size_change = self._al_cambiar_tamano
+        self.content = ft.Stack(
+            controls=[
+                ft.Container(
+                    left=0,
+                    right=0,
+                    top=0,
+                    bottom=0,
+                    padding=ft.Padding.only(left=42, right=10),
+                    alignment=ft.Alignment.CENTER,
+                    content=self._label,
+                ),
+                self._control,
+            ]
+        )
+        self._aplicar_estado(completada)
+
+    def _aplicar_estado(self, completada: bool) -> None:
+        self._completada = completada
+        if completada:
+            self.bgcolor = COLOR_EXITO_SUAVE
+            self.border = ft.Border.all(
+                1, ft.Colors.with_opacity(0.45, COLOR_EXITO)
+            )
+            self.tooltip = "Desliza el pulsador a la izquierda para reabrir"
+            self._label.value = "Completada · desliza para reabrir"
+            self._label.color = COLOR_EXITO
+            self._label.opacity = 1.0
+            self._icono.icon = ft.Icons.CHECK
+            self._boton.bgcolor = COLOR_EXITO
+            self._control.left = self.PADDING + self._max_desplazamiento
+        else:
+            self.bgcolor = COLOR_SUPERFICIE_ALT
+            self.border = ft.Border.all(1, COLOR_BORDE)
+            self.tooltip = "Desliza el botón hasta el final"
+            self._label.value = self._texto
+            self._label.color = COLOR_TEXTO_SUAVE
+            self._label.opacity = 1.0
+            self._icono.icon = ft.Icons.CHEVRON_RIGHT
+            self._boton.bgcolor = COLOR_ACENTO
+            self._control.left = self.PADDING
+
+    def _al_cambiar_tamano(self, e: ft.LayoutSizeChangeEvent) -> None:
+        ancho = float(e.width or 0)
+        if ancho <= 0:
+            return
+        maximo = max(0.0, ancho - self._tamano_control - self.PADDING * 2)
+        if self._completada:
+            destino = self.PADDING + maximo
+        else:
+            destino = min(self._control.left, self.PADDING + maximo)
+        cambio = maximo != self._max_desplazamiento or destino != self._control.left
+        self._ancho = ancho
+        self._max_desplazamiento = maximo
+        self._control.left = destino
+        if cambio:
+            try:
+                self.update()
+            except Exception:  # pragma: no cover - el control puede no estar montado
+                pass
+
+    def _al_arrastrar(self, e: ft.DragUpdateEvent) -> None:
+        if self._max_desplazamiento <= 0:
+            return
+        delta = e.local_delta.x if e.local_delta is not None else 0
+        nueva_x = self._control.left + delta
+        nueva_x = max(
+            self.PADDING,
+            min(nueva_x, self.PADDING + self._max_desplazamiento),
+        )
+        self._control.left = nueva_x
+        progreso = (nueva_x - self.PADDING) / self._max_desplazamiento
+        if self._completada:
+            self._label.opacity = min(1.0, progreso * 1.5)
+        else:
+            self._label.opacity = max(0.0, 1.0 - progreso * 1.5)
+        self.update()
+
+    def _al_soltar(self, _e: ft.DragEndEvent) -> None:
+        if self._max_desplazamiento <= 0:
+            return
+        progreso = (
+            self._control.left - self.PADDING
+        ) / self._max_desplazamiento
+        if self._completada:
+            if progreso <= 1 - self.UMBRAL:
+                self._aplicar_estado(False)
+                self.update()
+                if self._on_reabrir:
+                    self._on_reabrir()
+            else:
+                self._control.left = self.PADDING + self._max_desplazamiento
+                self._label.opacity = 1.0
+                self.update()
+        elif progreso >= self.UMBRAL:
+            self._aplicar_estado(True)
+            self.update()
+            if self._on_complete:
+                self._on_complete()
+        else:
+            self._control.left = self.PADDING
+            self._label.opacity = 1.0
+            self.update()
 
 
 def campo_texto(
@@ -338,7 +580,7 @@ def selector_periodo(
             padding=ft.Padding.symmetric(horizontal=12, vertical=8),
             border_radius=12,
             bgcolor=COLOR_SUPERFICIE_ALT,
-            border=ft.Border.all(1, ft.Colors.with_opacity(0.08, ft.Colors.WHITE)),
+            border=ft.Border.all(1, COLOR_BORDE),
             content=ft.Row(
                 spacing=6,
                 tight=True,

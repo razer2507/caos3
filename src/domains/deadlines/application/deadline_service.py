@@ -1,4 +1,4 @@
-"""Casos de uso de proyectos / deadlines."""
+"""Casos de uso de Deadlines / deadlines."""
 
 from __future__ import annotations
 
@@ -137,7 +137,7 @@ class DeadlineService:
         desde: date | None = None,
         hasta: date | None = None,
     ) -> list[ResumenDeadline]:
-        """Resúmenes de proyectos; filtra por ``[desde, hasta]`` o ``periodo``."""
+        """Resúmenes de Deadlines; filtra por ``[desde, hasta]`` o ``periodo``."""
         deadlines = self._repo.list_all(incluir_completados=incluir_completados)
         if desde is not None or hasta is not None:
             deadlines = [

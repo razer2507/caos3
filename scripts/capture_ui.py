@@ -177,7 +177,7 @@ async def capturar(page: ft.Page) -> None:
     await page.window.to_front()
     _capturar("01_tareas.png")
 
-    for indice, nombre in ((1, "02_proyectos.png"), (2, "03_notas.png")):
+    for indice, nombre in ((1, "02_Deadlines.png"), (2, "03_notas.png")):
         shell.ir_a(indice)
         await asyncio.sleep(0.5)
         await page.window.to_front()

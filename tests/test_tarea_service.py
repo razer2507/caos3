@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -47,6 +47,23 @@ def test_alternar(tareas):
     assert tareas.alternar(tarea.id).completada is False
 
 
+def test_tareas_hoy_cumplidas_requiere_al_menos_una_tarea(tareas):
+    assert tareas.tareas_hoy_estan_cumplidas() is False
+
+
+def test_tareas_hoy_cumplidas_solo_si_todas_las_de_hoy_terminaron(tareas):
+    hoy = date.today()
+    primera = tareas.crear("Primera", fecha=hoy)
+    segunda = tareas.crear("Segunda", fecha=hoy)
+    tareas.crear("Mañana", fecha=hoy + timedelta(days=1))
+
+    tareas.completar(primera.id)
+    assert tareas.tareas_hoy_estan_cumplidas() is False
+
+    tareas.completar(segunda.id)
+    assert tareas.tareas_hoy_estan_cumplidas() is True
+
+
 def test_editar_campos_parciales(tareas):
     tarea = tareas.crear("Vieja", Prioridad.NO_IMPORTANTE_NO_URGENTE, "desc")
 
@@ -89,12 +106,13 @@ def test_operar_sobre_id_inexistente_lanza_no_encontrado(tareas):
 
 
 def test_progreso_diario(tareas):
-    a = tareas.crear("A")
-    tareas.crear("B")
-    tareas.crear("C")
+    hoy = date.today()
+    a = tareas.crear("A", fecha=hoy)
+    tareas.crear("B", fecha=hoy)
+    tareas.crear("C", fecha=hoy)
     tareas.completar(a.id)
 
-    progreso = tareas.progreso_diario(hoy=date.today())
+    progreso = tareas.progreso_diario(hoy=hoy)
 
     assert progreso.completadas_hoy == 1
     assert progreso.pendientes == 2

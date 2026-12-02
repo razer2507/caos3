@@ -91,6 +91,13 @@ class TareaService:
             self._notificar()
         return tarea
 
+    def tareas_hoy_estan_cumplidas(self) -> bool:
+        """True solo si hay tareas con fecha de hoy y todas están completadas."""
+        tareas_hoy = self.listar(desde=date.today(), hasta=date.today())
+        return bool(tareas_hoy) and all(t.completada for t in tareas_hoy)
+
+
+
     def reabrir(self, tarea_id: str) -> Tarea:
         tarea = self._obtener(tarea_id)
         if tarea.reabrir():
@@ -140,16 +147,20 @@ class TareaService:
 
     def progreso_diario(self, hoy: date | None = None) -> ProgresoDiario:
         hoy = hoy or date.today()
-        tareas = self._repo.list_all(incluir_completadas=True)
+        tareas = self._repo.list_all(incluir_completadas=True) 
         completadas_hoy = sum(
             1
             for t in tareas
-            if t.completada and t.updated_at.astimezone().date() == hoy
+            if t.completada and t.fecha == hoy
         )
-        pendientes = sum(1 for t in tareas if not t.completada)
+        pendientes_hoy = sum(
+            1
+            for t in tareas
+            if not t.completada and t.fecha == hoy 
+        )
         return ProgresoDiario(
             completadas_hoy=completadas_hoy,
-            pendientes=pendientes,
+            pendientes=pendientes_hoy,
             total=len(tareas),
         )
 

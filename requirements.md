@@ -34,7 +34,7 @@ caos_system/
 │       │   ├── application/    # Casos de uso (orquestadores de negocio)
 │       │   ├── infrastructure/ # Repositorios SQLite + UUIDs
 │       │   └── presentation/   # Vistas Flet (UI)
-│       ├── deadlines/          # Módulo de Proyectos / Hitos con fecha límite
+│       ├── deadlines/          # Módulo de Deadlines / Hitos con fecha límite
 │       └── notas/              # Módulo de Notas vinculadas a áreas y deadlines
 │
 └── tests/                      # Pruebas unitarias e integración con pytest

@@ -1,19 +1,19 @@
 # CAOS 3.0
 
-Sistema de productividad personal **offline-first** para escritorio y Android. Organiza tareas, proyectos con fecha límite y notas, y cierra el ciclo con feedback inmediato al completar una tarea: sonido, animación de la tarjeta y actualización de la barra de progreso diaria.
+Sistema de productividad personal **offline-first** para escritorio y Android. Organiza tareas, Deadlines con fecha límite y notas, y cierra el ciclo con feedback inmediato al completar una tarea: sonido, animación de la tarjeta y actualización de la barra de progreso diaria.
 
 Construido con **Python + Flet**, **SQLite** local y sincronización con **Turso** por HTTP.
 
 ![Vista de tareas](artifacts/01_tareas.png)
-![Vista de proyectos](artifacts/02_proyectos.png)
+![Vista de Deadlines](artifacts/02_Deadlines.png)
 ![Vista de notas](artifacts/03_notas.png)
 
 ---
 
 ## Características
 
-- **Tareas sueltas o vinculadas a proyectos.** Prioridad Eisenhower obligatoria (1–4).
-- **Proyectos / deadlines** con fecha límite, área, progreso calculado a partir de sus tareas y desvinculación automática al eliminarlos.
+- **Tareas sueltas o vinculadas a Deadlines.** Prioridad Eisenhower obligatoria (1–4).
+- **Deadlines / deadlines** con fecha límite, área, progreso calculado a partir de sus tareas y desvinculación automática al eliminarlos.
 - **Notas** por área, vinculables a un proyecto, con búsqueda por título, contenido y área.
 - **Feedback dopaminérgico** al completar: sonido de éxito, microanimación y barra de progreso diaria (`completadas hoy / (completadas hoy + pendientes)`).
 - **100 % offline.** SQLite local con IDs UUID v4 generados en la app antes de persistir.
@@ -163,13 +163,13 @@ $env:TURSO_AUTH_TOKEN = "tu-token"
 
 Comportamiento:
 
-- El botón muestra cuántos registros están pendientes por dominio (proyectos, tareas, notas).
+- El botón muestra cuántos registros están pendientes por dominio (Deadlines, tareas, notas).
 - La sincronización es **bidireccional**: primero sube lo local pendiente y después baja los cambios de la nube.
 - Es **automática**: cada cambio local se sube ~2 segundos después (con *debounce*), además de una pasada cada 120 segundos, otra al volver a la app y una final al pasar a segundo plano o cerrar. Justo después de guardar las credenciales también se sincroniza. El botón manual sigue disponible.
 - En escritorio, si creas algo y cierras la app de inmediato, la ventana espera a que la pasada final suba los pendientes antes de destruirse. En Android, `PAUSE` hace esa pasada final.
 - La comprobación de red abre un TCP a `1.1.1.1:443` o `8.8.8.8:443` (`src/shared/infrastructure/connectivity.py`). Si no hay red, no se intenta Turso y se reintenta en la siguiente vuelta.
 - Crea las tablas remotas si no existen. El esquema se envía siempre, así que una instalación nueva puede recibir datos aunque no tenga nada que subir.
-- Sube **primero proyectos, después tareas y al final notas** para respetar las claves foráneas.
+- Sube **primero Deadlines, después tareas y al final notas** para respetar las claves foráneas.
 - Solo después de una sincronización correcta se marca `synced = 1` en local.
 - Las eliminaciones viajan como borrado lógico (`deleted = 1`) en ambos sentidos.
 - Los conflictos se resuelven con **last-write-wins**: gana el registro con el `updated_at` más reciente (UTC). Si la nube tiene una versión más nueva, no se pisa al subir; se baja después.
@@ -228,7 +228,7 @@ Capturas generadas:
 | Archivo | Contenido |
 | --- | --- |
 | `01_tareas.png` | Lista de tareas, progreso diario y filtros |
-| `02_proyectos.png` | Proyectos con fecha límite y avance |
+| `02_Deadlines.png` | Deadlines con fecha límite y avance |
 | `03_notas.png` | Notas con búsqueda |
 | `04_dialogo_tarea.png` | Diálogo de creación de tarea |
 | `05_dialogo_proyecto.png` | Diálogo de creación de proyecto |

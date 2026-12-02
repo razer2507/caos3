@@ -177,7 +177,7 @@ Dentro de la app:
 4) Marca su checkbox.
    Debes notar: sonido de exito, la tarjeta se ilumina en verde y la
    barra "Progreso de hoy" sube su porcentaje.
-5) Ve a "Proyectos" con la barra inferior.
+5) Ve a "Deadlines" con la barra inferior.
 6) Pulsa el boton + (o el icono de ajustes) y crea un proyecto con
    fecha limite.
 7) Vuelve a "Tareas", crea otra tarea y asignale ese proyecto desde
@@ -263,7 +263,7 @@ El script crea una base temporal de demostracion, abre su propia
 ventana, guarda 6 imagenes y cierra la ventana. Resultado esperado:
 
 Guardado ...\artifacts\01_tareas.png (575x775)
-Guardado ...\artifacts\02_proyectos.png (575x775)
+Guardado ...\artifacts\02_Deadlines.png (575x775)
 Guardado ...\artifacts\03_notas.png (575x775)
 Guardado ...\artifacts\04_dialogo_tarea.png (575x775)
 Guardado ...\artifacts\05_dialogo_proyecto.png (575x775)

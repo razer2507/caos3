@@ -19,14 +19,12 @@ from src.shared.presentation.app_context import AppContext
 from src.shared.presentation.theme import (
     COLOR_ACENTO,
     COLOR_ACENTO_2,
-    COLOR_EXITO,
     COLOR_PELIGRO,
-    COLOR_SUPERFICIE,
-    COLOR_SUPERFICIE_ALT,
-    COLOR_TEXTO,
     COLOR_TEXTO_SUAVE,
+    COLOR_TEXTO_TARJETA,
 )
 from src.shared.presentation.widgets import (
+    DeslizarCompletar,
     abrir_selector_rango,
     actualizar_selector_periodo,
     avisar,
@@ -34,6 +32,7 @@ from src.shared.presentation.widgets import (
     chip,
     encabezado,
     estado_vacio,
+    estilo_tarjeta_prioridad,
     fecha_corta,
     pill_prioridad,
     selector,
@@ -192,7 +191,16 @@ class TareasView(ft.Column):
 
         if valor:
             self.page.run_task(self._celebrar, contenedor)
+            if self.ctx.tareas.tareas_hoy_estan_cumplidas():
+                self.page.run_task(self._celebrar_100)
         else:
+            self._celebrando = False
+            self.refrescar()
+
+    async def _celebrar_100(self) -> None:
+        try:
+            await self.ctx.effects.explosion_100()
+        finally:
             self._celebrando = False
             self.refrescar()
 
@@ -279,19 +287,25 @@ class TareasView(ft.Column):
             pass
 
     def _tarjeta(self, tarea: Tarea) -> ft.Container:
-        contenedor = tarjeta(ft.Container(), padding=12)
-
-        checkbox = ft.Checkbox(
-            value=tarea.completada,
-            active_color=COLOR_EXITO,
-            on_change=lambda e, t=tarea, c=contenedor: self._alternar(t, bool(e.control.value), c),
+        fondo, borde, resplandor = estilo_tarjeta_prioridad(tarea.prioridad)
+        contenedor = tarjeta(
+            ft.Container(),
+            padding=12,
+            fondo=fondo,
+            borde=borde,
+            resplandor=resplandor,
         )
 
+        es_p1 = tarea.prioridad is Prioridad.IMPORTANTE_URGENTE
         titulo = ft.Text(
             tarea.titulo,
-            size=14.5,
-            weight=ft.FontWeight.W_600,
-            color=COLOR_TEXTO_SUAVE if tarea.completada else COLOR_TEXTO,
+            size=17.5 if es_p1 else 15.5,
+            weight=(
+                ft.FontWeight.W_900
+                if es_p1 and not tarea.completada
+                else ft.FontWeight.W_700
+            ),
+            color=COLOR_TEXTO_SUAVE if tarea.completada else COLOR_TEXTO_TARJETA,
             style=(
                 ft.TextStyle(decoration=ft.TextDecoration.LINE_THROUGH)
                 if tarea.completada
@@ -309,7 +323,7 @@ class TareasView(ft.Column):
             )
             if deadline:
                 metadatos.append(
-                    chip(deadline.titulo, icono=ft.Icons.FOLDER_OUTLINED, color=COLOR_ACENTO_2)
+                    chip(deadline.titulo, icono=ft.Icons.FOLDER_OUTLINED, color=COLOR_TEXTO_TARJETA)
                 )
         if tarea.fecha:
             metadatos.append(
@@ -333,30 +347,41 @@ class TareasView(ft.Column):
                 )
             )
 
-        contenedor.content = ft.Row(
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            spacing=6,
+        deslizador = DeslizarCompletar(
+            completada=tarea.completada,
+            on_complete=lambda t=tarea, c=contenedor: self._alternar(t, True, c),
+            on_reabrir=lambda t=tarea, c=contenedor: self._alternar(t, False, c),
+        )
+
+        contenedor.content = ft.Column(
+            spacing=10,
             controls=[
-                checkbox,
-                ft.Column(
-                    expand=True,
-                    spacing=5,
-                    controls=detalle,
+                ft.Row(
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=6,
+                    controls=[
+                        ft.Column(
+                            expand=True,
+                            spacing=5,
+                            controls=detalle,
+                        ),
+                        ft.IconButton(
+                            icon=ft.Icons.EDIT_OUTLINED,
+                            icon_size=17,
+                            tooltip="Editar",
+                            icon_color=COLOR_TEXTO_TARJETA,
+                            on_click=lambda e, t=tarea: self._abrir_dialogo(t),
+                        ),
+                        ft.IconButton(
+                            icon=ft.Icons.DELETE_OUTLINE,
+                            icon_size=17,
+                            tooltip="Eliminar",
+                            icon_color=ft.Colors.with_opacity(0.85, "#C3445C"),
+                            on_click=lambda e, t=tarea: self._eliminar(t),
+                        ),
+                    ],
                 ),
-                ft.IconButton(
-                    icon=ft.Icons.EDIT_OUTLINED,
-                    icon_size=17,
-                    tooltip="Editar",
-                    icon_color=COLOR_TEXTO_SUAVE,
-                    on_click=lambda e, t=tarea: self._abrir_dialogo(t),
-                ),
-                ft.IconButton(
-                    icon=ft.Icons.DELETE_OUTLINE,
-                    icon_size=17,
-                    tooltip="Eliminar",
-                    icon_color=ft.Colors.with_opacity(0.6, COLOR_PELIGRO),
-                    on_click=lambda e, t=tarea: self._eliminar(t),
-                ),
+                deslizador,
             ],
         )
         return contenedor

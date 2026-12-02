@@ -44,8 +44,8 @@ Este es el corazón del aprendizaje. Abre estos archivos **en este orden** y sig
 |---|---|---|
 | 1 | `main.py:21-71` | Cómo arranca la app, se crea el contexto, se aplica `SafeArea` y arranca el auto-sync. |
 | 2 | `src/shared/presentation/app_context.py:46-79` | Dónde se conectan repositorios, servicios, bus, sync y auto-sync. |
-| 3 | `src/domains/tareas/presentation/tareas_view.py:44-103` | Construcción de la pantalla. |
-| 4 | `src/domains/tareas/presentation/tareas_view.py:116-127` | Qué pasa al pulsar "añadir". |
+| 3 | `src/domains/tareas/presentation/tareas_view.py:47-123` | Construcción de la pantalla. |
+| 4 | `src/domains/tareas/presentation/tareas_view.py:390-477` | Qué pasa al pulsar "añadir". |
 | 5 | `src/domains/tareas/application/tarea_service.py:45-61` | Caso de uso `crear()`. |
 | 6 | `src/domains/tareas/models/tarea.py:15-32` | Validaciones del modelo. |
 | 7 | `src/domains/tareas/infrastructure/sqlite_tarea_repository.py:40-52` | Cómo se escribe en SQLite. |
@@ -82,9 +82,9 @@ Déjala para el final. Lee `src/shared/infrastructure/turso_client.py`, `src/sha
 
 ### Primeros retos, en orden de dificultad
 
-1. Ejercicio 1: cambia el color de acento en `theme.py:11` y mira toda la app.
-2. Ejercicio 3: muestra el área en la tarjeta de tarea (`tareas_view.py:213-262`).
-3. Ejercicio 4: añade un filtro "P1" (`tareas_view.py:57-67` y `187-200`).
+1. Ejercicio 1: cambia el color de acento en `theme.py:14` y mira toda la app.
+2. Ejercicio 3: muestra el área en la tarjeta de tarea (`tareas_view.py:289-388`).
+3. Ejercicio 4: añade un filtro "P1" (`tareas_view.py:58-65` y `252-276`).
 4. Ejercicio 5: escribe una prueba nueva en `tests/test_tarea_service.py`.
 5. Ejercicios 6 y 7: simula un fallo de red y añade una nota rápida.
 
@@ -97,7 +97,7 @@ Regla de oro: **una mejora pequeña, ejecutarla, ejecutar las pruebas y recién 
 CAOS 3.0 es una aplicación de productividad personal. Sirve para tres cosas:
 
 - **Tareas:** anotar cosas que hay que hacer, con una prioridad obligatoria de la matriz de Eisenhower (importante/urgente).
-- **Proyectos o deadlines:** agrupar tareas alrededor de un objetivo con fecha límite.
+- **Deadlines o deadlines:** agrupar tareas alrededor de un objetivo con fecha límite.
 - **Notas:** guardar ideas, decisiones y contexto, opcionalmente ligadas a un proyecto.
 
 La aplicación está pensada para funcionar **sin internet**:
@@ -302,11 +302,14 @@ Proyecto predeterminado/
 │   ├── test_connectivity.py
 │   ├── test_settings_repository.py
 │   ├── test_periodos.py
+│   ├── test_deslizar_completar.py
+│   ├── test_tema_pastel.py
 │   └── test_event_bus.py
 │
 ├── scripts/
 │   ├── capture_ui.py               Captura las pantallas reales
-│   └── generate_sound.py           Genera success.wav
+│   ├── generate_sound.py           Genera success.wav
+│   └── test.py                     Demo de gesto "deslizar para completar"
 │
 ├── assets/sounds/success.wav       Sonido de éxito
 └── artifacts/                      Capturas PNG de referencia
@@ -358,13 +361,13 @@ Imagina un restaurante:
 
 ### ¿Por qué un event bus y no llamadas directas?
 
-Sin bus, al completar una tarea la vista de tareas tendría que avisar a mano a la barra de progreso, a la vista de proyectos y a los contadores. Eso crea dependencias en todas las direcciones.
+Sin bus, al completar una tarea la vista de tareas tendría que avisar a mano a la barra de progreso, a la vista de Deadlines y a los contadores. Eso crea dependencias en todas las direcciones.
 
 Con bus:
 
 1. `TareaService` publica `TAREAS_CAMBIADAS` y `DATOS_CAMBIADOS`.
 2. `TareasView` escucha `TAREAS_CAMBIADAS` y se refresca.
-3. `DeadlinesView` escucha `TAREAS_CAMBIADAS` para recalcular el avance de sus proyectos.
+3. `DeadlinesView` escucha `TAREAS_CAMBIADAS` para recalcular el avance de sus Deadlines.
 4. `AppShell` escucha todos los temas y recalcula el progreso diario.
 
 Nadie necesita saber quién más está escuchando.
@@ -391,24 +394,24 @@ Estos recorridos son la mejor forma de entender cómo encajan las piezas.
 
 ### 6.2 Completar una tarea y ver la recompensa
 
-1. El usuario marca el checkbox (`tareas_view.py:216-220`).
-2. `_alternar` (`tareas_view.py:129-146`) activa `_celebrando = True` y llama a `completar(tarea.id)`.
+1. El usuario arrastra la barra de la tarjeta hasta el final (`tareas_view.py:347-351`).
+2. `_alternar` (`tareas_view.py:179-198`) activa `_celebrando = True` y llama a `completar(tarea.id)`.
 3. `TareaService.completar` (`tarea_service.py:82-87`) obtiene la tarea y llama a `tarea.completar()`.
 4. `Tarea.completar` (`tarea.py:33-39`) comprueba que no estuviera ya completada; si había transición, pone `completada=True`, actualiza `updated_at` y marca `synced=False` con `_touch()`.
-5. El servicio guarda y publica eventos. La vista de tareas **ignora** ese refresco mientras `_celebrando` es `True` (`tareas_view.py:106-108`), para que la animación no se corte.
-6. La UI lanza `_celebrar` como tarea asíncrona (`tareas_view.py:142-143`).
-7. `Effects.celebrar` (`effects.py:41-63`) reproduce el sonido y anima la tarjeta: escala a `1.025`, cambia el fondo, espera 0,22 s, vuelve a su sitio.
-8. Al terminar, `_celebrando` vuelve a `False` y la vista se refresca (`tareas_view.py:148-153`).
+5. El servicio guarda y publica eventos. La vista de tareas **ignora** ese refresco mientras `_celebrando` es `True` (`tareas_view.py:125-127`), para que la animación no se corte.
+6. La UI lanza `_celebrar` como tarea asíncrona (`tareas_view.py:193-195`).
+7. `Effects.celebrar` (`effects.py:50-72`) reproduce el sonido y anima la tarjeta: escala a `1.025`, cambia el fondo, espera 0,22 s, vuelve a su sitio.
+8. Al terminar, `_celebrando` vuelve a `False` y la vista se refresca (`tareas_view.py:200-212`).
 9. `AppShell` recalcula el progreso: la tarea completada hoy suma al numerador; las pendientes forman parte del denominador.
 
 ### 6.3 Crear un proyecto y vincular una tarea
 
-1. En la vista de proyectos, el botón `+` abre el diálogo (`deadlines_view.py:229-343`).
+1. En la vista de Deadlines, el botón `+` abre el diálogo (`deadlines_view.py:229-343`).
 2. La fecha se elige con un `DatePicker`; se guarda en `fecha_holder["valor"]` porque las funciones internas necesitan **mutar** una variable capturada.
 3. Al guardar, se llama a `DeadlineService.crear` (`deadline_service.py:50-66`).
 4. `Deadline.__post_init__` (`deadline.py:23-29`) valida el título, normaliza el área, limpia la descripción y convierte una fecha ISO de texto a `date` si hace falta.
 5. El repositorio guarda con upsert (`sqlite_deadline_repository.py:17-29`).
-6. En el diálogo de tarea, el desplegable de proyecto lista los deadlines (`tareas_view.py:313-320`). Al guardar, `TareaService.editar` recibe `deadline_id`.
+6. En el diálogo de tarea, el desplegable de proyecto lista los deadlines (`tareas_view.py:409-416`). Al guardar, `TareaService.editar` recibe `deadline_id`.
 7. `Tarea.actualizar` (`tarea.py:58-96`) detecta el cambio, actualiza el campo y marca la tarea como pendiente de sync.
 
 ### 6.4 Eliminar un proyecto
@@ -591,7 +594,7 @@ Esta `guide.md` es el complemento didáctico: explica el código línea a línea
 
 **Por qué `kw_only=True`:** al heredar, los campos de la clase base se colocan antes que los de la hija. Si todos fueran posicionales, `Tarea("Comprar pan")` podría intentar rellenar `id` en vez de `titulo`. Con `kw_only`, los campos heredados solo se pasan por nombre.
 
-**Por qué se usa UTC:** evita ambigüedades si el dispositivo cambia de zona horaria. La UI convierte a hora local solo para mostrar (`hace_cuanto` y `progreso_diario`).
+**Por qué se usa UTC:** evita ambigüedades si el dispositivo cambia de zona horaria. La UI convierte a hora local solo para mostrar (`hace_cuanto`). El progreso diario usa `Tarea.fecha`, que es una fecha local planificada, no `updated_at`.
 
 **Lo que `Entity` no hace:** no valida el título ni conoce prioridades. Eso es responsabilidad de cada dominio.
 
@@ -652,7 +655,7 @@ Exception
 
 ### 8.5.1 `src/shared/domain/periodos.py` — las vistas por periodo
 
-**Propósito:** definir de una sola vez qué significa "diario", "semanal" y "mensual" y compartirlo entre tareas y proyectos, para no duplicar aritmética de calendario.
+**Propósito:** definir de una sola vez qué significa "diario", "semanal" y "mensual" y compartirlo entre tareas y Deadlines, para no duplicar aritmética de calendario.
 
 | Líneas | Explicación |
 |---|---|
@@ -665,7 +668,7 @@ Exception
 
 **Por qué el mes no usa `month % 12 + 1`:** para el último día se calcula el primer día del mes siguiente (`(inicio + timedelta(days=31)).replace(day=1)`) y se resta un día. Así funciona en meses de 28, 29, 30 y 31 días y no hay que codificar una tabla.
 
-**Quién lo usa:** `Tarea.en_periodo` y `DeadlineService.resumen` (filtrando por `fecha_limite`), y los `selector_periodo` de las dos vistas. Las tareas o proyectos sin fecha quedan fuera de cualquier periodo: solo aparecen con "Todas".
+**Quién lo usa:** `Tarea.en_periodo` y `DeadlineService.resumen` (filtrando por `fecha_limite`), y los `selector_periodo` de las dos vistas. Las tareas o Deadlines sin fecha quedan fuera de cualquier periodo: solo aparecen con "Todas".
 
 ---
 
@@ -1059,14 +1062,19 @@ Diferencias con el esquema local:
 
 | Líneas | Explicación |
 |---|---|
-| 8-17 | Paleta: fondo casi negro, superficies gris azulado, acento violeta, acento secundario verde, texto claro, texto suave, peligro rojo, éxito verde. |
-| 20-21 | `configurar_pagina(page)`: firma y docstring. |
-| 22 | Título de la ventana: `"CAOS 3.0"`. |
-| 23 | `page.theme_mode = ft.ThemeMode.DARK`. |
-| 24-26 | Fondo, padding y spacing a cero (la app controla sus márgenes). |
-| 27 | `ft.Theme(color_scheme_seed=ft.Colors.INDIGO)`: tema base de Flet con semilla índigo. |
-| 31-35 | Tamaño de ventana de escritorio: 460×620, mínimo 340×520, no maximizada. |
-| 36 | Fondo de la ventana. |
+| 10-21 | Paleta pastel: fondo lavanda muy claro, superficies blancas, bordes lavanda, acento violeta profundo, acento secundario verde, texto ciruela oscuro, texto suave gris violáceo, peligro rosa profundo, éxito verde. |
+| 24-25 | `configurar_pagina(page)`: firma y docstring. |
+| 26 | Título de la ventana: `"CAOS 3.0"`. |
+| 27 | `page.theme_mode = ft.ThemeMode.LIGHT`: la app usa un tema claro pastel. |
+| 28-30 | Fondo, padding y spacing a cero (la app controla sus márgenes). |
+| 31-33 | `page.fonts`: registra la familia `"Orbitron"` con el archivo estático `Orbitron-Bold.ttf` dentro de `assets/fonts/Orbitron/static/`. |
+| 34 | `ft.Theme(color_scheme_seed=COLOR_ACENTO)`: Flet deriva los colores base del tema a partir del violeta profundo. |
+| 38-42 | Tamaño de ventana de escritorio: 460×620, mínimo 340×520, no maximizada. |
+| 43 | Fondo de la ventana. |
+
+**Por qué una paleta pastel con acentos profundos:** los fondos y tarjetas usan tonos bajos en saturación (lavanda, rosa, amarillo, celeste, gris) para una sensación suave; los acentos y el texto usan versiones más oscuras para mantener contraste y legibilidad. Pastel no significa texto pastel: el texto importante debe seguir leyéndose.
+
+**Fuente de marca:** `page.fonts` registra Orbitron una sola vez y el título `CAOS` la usa con `font_family="Orbitron"` y `weight=ft.FontWeight.BOLD` (700). El archivo estático Bold garantiza el peso exacto, sin depender de la interpretación de una fuente variable.
 
 **Por qué 460×620:** la app está diseñada como una columna compacta, similar a un móvil, para que se vea bien tanto en escritorio como en Android. En móvil, Flet ignora los tamaños de ventana.
 
@@ -1082,29 +1090,63 @@ Diferencias con el esquema local:
 |---|---|
 | 20-33 | `MESES`: nombres en español, índice 0 = enero. |
 | 34-42 | `DIAS`: lunes = índice 0, que coincide con `date.weekday()`. |
-| 44-49 | `COLORES_PRIORIDAD`: un color por cada valor de `Prioridad`. |
-| 52-54 | `fecha_larga()`: "jueves, 5 de noviembre". Usa `weekday()` y `month - 1` porque las listas empiezan en 0. |
-| 57-58 | `fecha_corta()`: formato `DD/MM/AAAA` con ceros a la izquierda (`:02d`). |
-| 61-70 | `hace_cuanto()`: calcula la diferencia entre ahora y un momento. Devuelve "ahora", "hace N min", "hace N h" o "hace N d". |
-| 73-80 | `avisar()`: muestra un `SnackBar`; rojo si `error=True`, gris si no; dura 2600 ms. |
-| 83-98 | `encabezado()`: fila con título/subtítulo a la izquierda y acciones a la derecha. `SPACE_BETWEEN` empuja los extremos. |
-| 101-114 | `pill_prioridad()`: etiqueta compacta `P1`–`P4` con color y tooltip explicativo. |
-| 117-127 | `chip()`: etiqueta con icono opcional, fondo translúcido y texto del color indicado. |
-| 130-148 | `estado_vacio()`: icono grande, título y subtítulo centrados, con padding vertical 44. |
-| 151-158 | `tarjeta()`: contenedor con fondo, radio 16, borde sutil y padding configurable (14 por defecto). |
-| 161-204 | `campo_texto()`: `TextField` con label, valor, hint, multilínea, estilos de foco y colores del tema. |
-| 207-233 | `selector()`: `Dropdown` con las mismas convenciones visuales y `on_change` opcional. |
-| 236-300 | `selector_fecha()`: campo de solo lectura + botones de calendario/borrar; guarda la elección en el diccionario `holder` y abre un `DatePicker`. Lo comparten las vistas de tareas y proyectos. |
-| 303-366 | `selector_periodo()`: `PopupMenuButton` que abre un menú **vertical** con las opciones de fecha. El `content` muestra la opción activa y una flecha; los ítems llaman a `on_change(valor)`. |
-| 368-382 | `actualizar_selector_periodo()`: sincroniza la etiqueta visible cuando el periodo cambia por código (por ejemplo, al quitar un rango personalizado o al escribir "Plazo"). |
+| 47-54 | `COLORES_PRIORIDAD`: tono profundo de texto/borde para cada prioridad. |
+| 56-74 | Mapas de fondo, borde y resplandor pastel por prioridad. |
+| 76-82 | `estilo_tarjeta_prioridad()`: devuelve `(fondo, borde, resplandor)` para la tarjeta. |
+| 85-88 | `fecha_larga()`: "jueves, 5 de noviembre". Usa `weekday()` y `month - 1` porque las listas empiezan en 0. |
+| 90-92 | `fecha_corta()`: formato `DD/MM/AAAA` con ceros a la izquierda (`:02d`). |
+| 94-104 | `hace_cuanto()`: calcula la diferencia entre ahora y un momento. Devuelve "ahora", "hace N min", "hace N h" o "hace N d". |
+| 106-118 | `avisar()`: muestra un `SnackBar`; texto blanco si es error, ciruela si no; dura 2600 ms. |
+| 120-139 | `encabezado()`: fila con título grande (26 px, W800) y subtítulo. `SPACE_BETWEEN` empuja los extremos. |
+| 142-157 | `pill_prioridad()`: etiqueta `P1 · Hazlo ahora` (o la acción de cada prioridad), con color, borde y tooltip. |
+| 159-172 | `chip()`: etiqueta con icono opcional, fondo translúcido y texto del color indicado. |
+| 174-195 | `estado_vacio()`: icono grande, título y subtítulo centrados, con padding vertical 44. |
+| 197-240 | `tarjeta()`: contenedor con fondo, radio 18, borde, sombra neutra o resplandor de color y padding configurable. |
+| 243-408 | `DeslizarCompletar`: barra que se arrastra para completar o reabrir una tarea (ver detalle abajo). |
+| 410-445 | `campo_texto()`: `TextField` con label, valor, hint, multilínea, estilos de foco y colores del tema. |
+| 448-474 | `selector()`: `Dropdown` con las mismas convenciones visuales y `on_change` opcional. |
+| 477-541 | `selector_fecha()`: campo de solo lectura + botones de calendario/borrar; guarda la elección en el diccionario `holder` y abre un `DatePicker`. Lo comparten las vistas de tareas y Deadlines. |
+| 544-606 | `selector_periodo()`: `PopupMenuButton` que abre un menú **vertical** con las opciones de fecha. El `content` muestra la opción activa y una flecha; los ítems llaman a `on_change(valor)`. |
+| 609-622 | `actualizar_selector_periodo()`: sincroniza la etiqueta visible cuando el periodo cambia por código (por ejemplo, al quitar un rango personalizado o al escribir "Plazo"). |
+| 625-660 | `abrir_selector_rango()`: abre un `DateRangePicker` y entrega `(desde, hasta)` a `on_rango`. |
 
-**Por qué un menú vertical y no un `SegmentedButton`:** el pill horizontal ocupaba demasiado ancho en móvil y no dejaba sitio al resto de la barra. El `PopupMenuButton` muestra solo la opción activa y despliega las demás verticalmente al pulsarlo. `selector_periodo` acepta `valor` y `opciones`, de modo que cada vista define su opción por defecto: **Tareas = Diaria** y **Proyectos = Semanal**.
+##### Paleta pastel por prioridad
 
-**Detalle de `hace_cuanto` (línea 62):** `datetime.now(momento.tzinfo)` crea un "ahora" con la **misma zona horaria** que el momento recibido. Si hicieras `datetime.now()` sin argumento y el momento tiene `tzinfo`, Python lanzaría `TypeError: can't subtract offset-naive and offset-aware datetimes`.
+| Prioridad | Fondo | Borde | Resplandor |
+|---|---|---|---|
+| P1 · Importante y urgente | Rojo pastel `#FFD1D8` | Rosa `#F29AAC` | Rosa `#F49AB0` |
+| P2 · Importante, no urgente | Amarillo pastel `#FFF2B8` | Amarillo `#E5C45C` | Amarillo `#EFD16A` |
+| P3 · Urgente, no importante | Azul celeste pastel `#CFEAFF` | Celeste `#82C7EF` | Celeste `#83CBF3` |
+| P4 · Ni importante ni urgente | Gris pastel `#E9EAEE` | Gris `#BFC3CD` | Gris `#C5C9D4` |
 
-**Detalle de `campo_texto` (líneas 180-189):** `border` es un diccionario por estado. `DEFAULT` tiene borde transparente; `FOCUSED` lo pinta con el color de acento. Es la forma de hacer un foco visual sin cambiar el tamaño del control.
+**Cómo se construye el resplandor:** `tarjeta()` recibe un color de `resplandor` y crea dos `BoxShadow`: uno amplio (`blur_radius=22`, `spread_radius=2`) y otro cercano (`blur_radius=7`). Ambos usan `ft.Colors.with_opacity(...)` sobre el color del borde. El contenedor además lleva `border=ft.Border.all(1.4, borde)`, de modo que el borde y el halo comparten identidad cromática. Las tarjetas sin prioridad (Deadlines y notas) usan una sombra neutra suave.
 
-**Detalle de `multilinea` (líneas 175-177):** si `multilinea=True`, `min_lines` es el número pedido y `max_lines` al menos 4; si no, ambos son 1. Así una descripción puede crecer sin romper el layout.
+**Por qué el color del texto no es pastel:** el fondo ya aporta el color. El texto usa `COLOR_TEXTO` (ciruela oscuro) y los metadatos usan `COLOR_TEXTO_SUAVE`; así el contraste se mantiene incluso en P2 (amarillo), que es el fondo más claro.
+
+##### `DeslizarCompletar` (líneas 243-408)
+
+| Líneas | Explicación |
+|---|---|
+| 243-255 | Docstring y constantes: alto 40, padding 5 y umbral 80 %. |
+| 256-320 | Constructor: crea etiqueta, icono, pulsador, `GestureDetector` y `Stack`. Guarda `on_complete` y `on_reabrir`; asigna `on_size_change` y `expand=True`. |
+| 322-345 | `_aplicar_estado`: pinta la barra lavanda con "Desliza para completar" o verde pastel con "Completada · desliza para reabrir"; coloca el pulsador a la izquierda o a la derecha. |
+| 347-364 | `_al_cambiar_tamano`: mide el ancho real y calcula `_max_desplazamiento = ancho - pulsador - 2·padding`; recoloca el pulsador y actualiza una sola vez. |
+| 366-381 | `_al_arrastrar`: acumula `e.local_delta.x`, limita el pulsador al carril y desvanece la etiqueta según el progreso. En estado completado el desvanecido es inverso. |
+| 383-408 | `_al_soltar`: con progreso ≥ 0,8 completa y llama a `on_complete`; en completada, con progreso ≤ 0,2 reabre y llama a `on_reabrir`; si no llega al umbral, vuelve a su extremo. |
+
+**Por qué se mide el ancho con `on_size_change`:** el control debe ocupar todo el ancho de la tarjeta, que cambia entre móvil y escritorio. En vez de fijar un ancho, se escucha el tamaño real y se recalcula el recorrido máximo; así el pulsador nunca se sale del carril.
+
+**Por qué no hay `on_click` para reabrir:** toda la interacción es por arrastre. Un clic o un evento de pulsación inesperado no puede cambiar el estado; para reabrir hay que llevar el pulsador al extremo izquierdo.
+
+**Por qué un arrastre corto no hace nada:** al soltar por debajo del 80 % (o por encima del 20 % si estaba completada) el pulsador vuelve a su extremo. Un evento de "fin de arrastre" sin movimiento real es inofensivo.
+
+**Por qué un menú vertical y no un `SegmentedButton`:** el pill horizontal ocupaba demasiado ancho en móvil y no dejaba sitio al resto de la barra. El `PopupMenuButton` muestra solo la opción activa y despliega las demás verticalmente al pulsarlo. `selector_periodo` acepta `valor` y `opciones`, de modo que cada vista define su opción por defecto: **Tareas = Diaria** y **Deadlines = Semanal**.
+
+**Detalle de `hace_cuanto` (líneas 94-104):** `datetime.now(momento.tzinfo)` crea un "ahora" con la **misma zona horaria** que el momento recibido. Si hicieras `datetime.now()` sin argumento y el momento tiene `tzinfo`, Python lanzaría `TypeError: can't subtract offset-naive and offset-aware datetimes`.
+
+**Detalle de `campo_texto` (líneas 410-445):** `border` es un diccionario por estado. `DEFAULT` tiene borde transparente; `FOCUSED` lo pinta con el color de acento. Es la forma de hacer un foco visual sin cambiar el tamaño del control.
+
+**Detalle de `multilinea`:** si `multilinea=True`, `min_lines` es el número pedido y `max_lines` al menos 4; si no, ambos son 1. Así una descripción puede crecer sin romper el layout.
 
 **Por qué `ft.Padding.symmetric(...)` y `ft.Alignment.CENTER`:** en Flet 1.x estas son las clases correctas. Usar la API antigua (`padding=10`) puede fallar o ignorarse.
 
@@ -1117,23 +1159,29 @@ Diferencias con el esquema local:
 | Líneas | Explicación |
 |---|---|
 | 1 | Docstring: estímulos dopaminérgicos (RF05). |
-| 5-8 | Importa `asyncio`, `logging`, `os` y `threading`. |
-| 16 | `RUTA_SONIDO = "sounds/success.wav"`: ruta relativa dentro de `assets/`. |
-| 19-24 | Docstring de la clase: tolerante a fallos. |
-| 26-28 | `__init__`: guarda la página y deja `_audio = None`. |
-| 29-34 | Intenta importar `flet_audio.Audio`, lo crea con volumen 0.65 y lo añade a `page.services`. |
-| 35-38 | Si falla (plataforma sin audio, paquete ausente), registra un warning y sigue. |
-| 41-43 | `celebrar()`: reproduce el sonido primero. |
-| 45-46 | Si no se pasó tarjeta, termina (solo sonido). |
-| 48 | Guarda el color de fondo original para restaurarlo. |
-| 50-54 | Activa animaciones, escala a 1.025, pone fondo verde suave y actualiza. |
-| 56 | Espera 0,22 s sin bloquear la UI (es `async`). |
-| 58-61 | Vuelve a escala 1 y al color original, actualiza y espera 0,08 s. |
-| 62-63 | Si algo falla, lo registra en debug; la app sigue. |
-| 66-73 | `_reproducir_sonido()`: si hay audio, lo reproduce con `page.run_task`; si falla, cae al pitido. |
-| 75-91 | `_pitido()`: crea un hilo daemon que, en Windows, hace dos `winsound.Beep` (880 Hz y 1320 Hz); en otros sistemas imprime el carácter de campana `\a`. |
+| 5-10 | Importa `asyncio`, `logging`, `os`, `threading` y utilidades de animación. |
+| 15-20 | Importa los colores del tema pastel: éxito, éxito suave, superficie y texto. |
+| 24 | `RUTA_SONIDO = "sounds/success.wav"`: ruta relativa dentro de `assets/`. |
+| 27-32 | Docstring de la clase: tolerante a fallos. |
+| 34-36 | `__init__`: guarda la página y deja `_audio = None`. |
+| 37-43 | Intenta importar `flet_audio.Audio`, lo crea con volumen 0.65 y lo añade a `page.services`. |
+| 44-47 | Si falla (plataforma sin audio, paquete ausente), registra un warning y sigue. |
+| 50-52 | `celebrar()`: reproduce el sonido primero. |
+| 54-55 | Si no se pasó tarjeta, termina (solo sonido). |
+| 57 | Guarda el color de fondo original para restaurarlo. |
+| 59-63 | Activa animaciones, escala a 1.025, pone fondo verde pastel y actualiza. |
+| 65 | Espera 0,22 s sin bloquear la UI (es `async`). |
+| 67-70 | Vuelve a escala 1 y al color original (incluida la tarjeta pastel), actualiza y espera 0,08 s. |
+| 71-72 | Si algo falla, lo registra en debug; la app sigue. |
+| 74-130 | `explosion_100()`: muestra un overlay claro con icono de fuego, "¡100% COMPLETADO!" en Orbitron y un halo verde. Lo añade a `page.overlay`, anima escala/opacidad durante ~1,4 s y lo retira en `finally`. |
+| 133-141 | `_reproducir_sonido()`: si hay audio, lo reproduce con `page.run_task`; si falla, cae al pitido. |
+| 143-158 | `_pitido()`: crea un hilo daemon que, en Windows, hace dos `winsound.Beep` (880 Hz y 1320 Hz); en otros sistemas imprime el carácter de campana `\a`. |
 
 **Por qué `page.services.append(self._audio)`:** en Flet 1.x los servicios (audio, etc.) se registran en la vista raíz, no se añaden como controles visuales.
+
+**Por qué `explosion_100` usa `self.page`:** el atributo de la clase es `self.page` (línea 30). Usar `self._page` lanzaba `AttributeError` antes de mostrar el overlay.
+
+**Por qué `_celebrar_100` se lanza con `page.run_task`:** es `async`. Llamarla directamente solo crea una coroutine que nunca se ejecuta. En `tareas_view.py:196` se agenda con `run_task` después de comprobar que todas las tareas de hoy están completadas.
 
 **Por qué el pitido va en un hilo:** `winsound.Beep` bloquea durante ~180 ms. Si se ejecutara en el hilo de la UI, la animación se congelaría. Un hilo `daemon` no impide cerrar la app.
 
@@ -1175,35 +1223,37 @@ Diferencias con el esquema local:
 
 | Líneas | Explicación |
 |---|---|
-| 25-26 | `class AppShell(ft.Column)`: el shell es una columna. |
-| 28-29 | `__init__`: `expand=True` para ocupar toda la ventana; `spacing=0`. |
-| 30-31 | Guarda el contexto y el índice de sección actual. |
-| 33 | Crea **una vez** las tres vistas. No se recrean al navegar; solo se cambia cuál se muestra. |
-| 35-41 | Barra de progreso (altura 8, verde). |
-| 42 | Texto del porcentaje (`"0%"`). |
-| 43 | Texto de detalle ("X completadas · Y pendientes"). |
-| 44-49 | Botón de nube que abre el diálogo de sync. |
-| 51-55 | `_contenido`: contenedor que muestra la vista activa, con padding horizontal 18 y vertical 10. |
-| 57-80 | `NavigationBar` con tres destinos: Tareas, Proyectos, Notas. `on_change` apunta a `_cambiar_seccion`. |
-| 82-87 | `self.controls`: cabecera, tarjeta de progreso, contenido y navegación. |
-| 89-90 | Se suscribe a **todos** los temas para mantener el progreso al día. |
-| 92 | Calcula el progreso inicial. |
-| 95-134 | `_cabecera()`: fila con "CAOS" + badge "3.0", fecha larga y botón de sync. |
-| 136-168 | `_tarjeta_progreso()`: tarjeta con título, detalle, porcentaje y barra. |
-| 171-172 | `_cambiar_seccion()`: toma el índice seleccionado y llama a `ir_a`. |
-| 174-185 | `ir_a()`: limita el índice al rango válido, actualiza la barra, cambia el contenido, refresca la vista destino y actualiza la UI. |
-| 187-188 | `_on_cambio()`: cuando llega cualquier evento, recalcula el progreso. |
-| 190-213 | `_actualizar_progreso()`: pide `progreso_diario()` y `total_pendientes()`, actualiza barra, porcentaje, detalle y tooltip; luego actualiza cada control si la página está montada. |
-| 216-335 | `_abrir_sync()`: lee configuración y pendientes, construye los textos (incluido el aviso de sincronización automática), deshabilita el botón si no hay credenciales y muestra el diálogo. |
-| 337-370 | `_guardar_credenciales()`: valida, guarda en `settings`, actualiza el cliente en caliente y pide una pasada inmediata con `auto_sync.solicitar()`. |
-| 372-406 | `_probar_credenciales()`: prueba la conexión sin guardar y muestra el resultado. |
-| 408-456 | `_sincronizar()`: deshabilita el botón, muestra estado, llama al servicio, maneja errores, escribe el resultado, reactiva y avisa. |
+| 27-28 | `class AppShell(ft.Column)`: el shell es una columna. |
+| 30-31 | `__init__`: `expand=True` para ocupar toda la ventana; `spacing=0`. |
+| 32-33 | Guarda el contexto y el índice de sección actual. |
+| 35 | Crea **una vez** las tres vistas. No se recrean al navegar; solo se cambia cuál se muestra. |
+| 37-42 | Barra de progreso (altura 10, verde) sobre fondo lavanda translúcido. |
+| 43-46 | Texto del porcentaje (`"0%"`) en 24 px y W900. |
+| 47 | Texto de detalle ("X completadas · Y pendientes"). |
+| 48-53 | Botón de nube que abre el diálogo de sync. |
+| 55-59 | `_contenido`: contenedor que muestra la vista activa, con padding horizontal 18 y vertical 10. |
+| 61-86 | `NavigationBar` con tres destinos: Tareas, Deadlines, Notas. Usa indicador pastel `COLOR_ACENTO_SUAVE`. |
+| 88-93 | `self.controls`: cabecera, tarjeta de progreso, contenido y navegación. |
+| 95-96 | Se suscribe a **todos** los temas para mantener el progreso al día. |
+| 98 | Calcula el progreso inicial. |
+| 99-142 | `_cabecera()`: fila con "CAOS" en Orbitron Bold 700, badge "3.0" pastel, fecha larga y botón de sync. |
+| 144-189 | `_tarjeta_progreso()`: tarjeta con degradado pastel, borde lavanda, halo suave, título W700, porcentaje grande y barra. |
+| 191-192 | `_cambiar_seccion()`: toma el índice seleccionado y llama a `ir_a`. |
+| 194-205 | `ir_a()`: limita el índice al rango válido, actualiza la barra, cambia el contenido, refresca la vista destino y actualiza la UI. |
+| 207-208 | `_on_cambio()`: cuando llega cualquier evento, recalcula el progreso. |
+| 210-236 | `_actualizar_progreso()`: pide `progreso_diario()` y `total_pendientes()`, actualiza barra, porcentaje, detalle y tooltip; luego actualiza cada control si la página está montada. |
+| 238-357 | `_abrir_sync()`: lee configuración y pendientes, construye los textos (incluido el aviso de sincronización automática), deshabilita el botón si no hay credenciales y muestra el diálogo. |
+| 359-392 | `_guardar_credenciales()`: valida, guarda en `settings`, actualiza el cliente en caliente y pide una pasada inmediata con `auto_sync.solicitar()`. |
+| 394-428 | `_probar_credenciales()`: prueba la conexión sin guardar y muestra el resultado. |
+| 430-478 | `_sincronizar()`: deshabilita el botón, muestra estado, llama al servicio, maneja errores, escribe el resultado, reactiva y avisa. |
 
-**Detalle de `ir_a` (líneas 176-177):** `max(0, min(indice, len(self._vistas) - 1))` evita índices negativos o fuera de rango. Es una defensa sencilla y útil si otro código llama a `ir_a(99)`.
+**Énfasis visual:** el título `CAOS` es el ancla de marca (Orbitron 700, 30 px, tracking amplio). La tarjeta de progreso concentra la jerarquía: degradado pastel, borde lavanda, halo violeta suave, título W700 y porcentaje 24 px W900. La navegación usa un indicador lavanda en lugar de un tinte translúcido, para que la sección activa se lea de un vistazo.
 
-**Detalle de `_actualizar_progreso` (líneas 197-204):** la barra usa `progreso.porcentaje` (0.0–1.0). El tooltip del botón cambia según haya pendientes o no: "Sincronizar · 3 pendientes" vs "Sincronizar · todo al día".
+**Detalle de `ir_a` (líneas 196-197):** `max(0, min(indice, len(self._vistas) - 1))` evita índices negativos o fuera de rango. Es una defensa sencilla y útil si otro código llama a `ir_a(99)`.
 
-**Detalle del diálogo de sync (líneas 249-256):** el `boton` se pasa por referencia a `_sincronizar`. Al deshabilitarlo dentro de esa función, el mismo objeto que está en el diálogo se actualiza. Es un patrón habitual en Flet: los controles son objetos mutables.
+**Detalle de `_actualizar_progreso` (líneas 217-224):** la barra usa `progreso.porcentaje` (0.0–1.0). El tooltip del botón cambia según haya pendientes o no: "Sincronizar · 3 pendientes" vs "Sincronizar · todo al día".
+
+**Detalle del diálogo de sync (líneas 272-279):** el `boton` se pasa por referencia a `_sincronizar`. Al deshabilitarlo dentro de esa función, el mismo objeto que está en el diálogo se actualiza. Es un patrón habitual en Flet: los controles son objetos mutables.
 
 **Sincronización en el hilo de la UI:** el botón manual llama a `self.ctx.sync.sincronizar()` de forma síncrona; para pocos registros es aceptable y muestra el resultado en el propio diálogo. La sincronización automática, en cambio, usa `asyncio.to_thread` y `page.run_task` (`auto_sync.py:108-149`) para no congelar la ventana mientras responde la red.
 ---
@@ -1307,7 +1357,7 @@ Si el valor por defecto de `deadline_id` fuera `None`, no se podría distinguir 
 
 **Qué es un `Protocol`:** Python usa tipado estructural. Cualquier clase que tenga esos métodos "encaja", aunque no herede explícitamente. `SqliteTareaRepository` hereda de `TareaRepository` solo para dejar clara la intención; el tipado funcionaría igual sin heredar.
 
-**Por qué esto importa para las pruebas:** el servicio depende del protocolo, no de SQLite. En `tests/test_sync_service.py` se usa un `FakeTurso` y repositorios reales sobre una base temporal; en otros proyectos podrías usar un repositorio en memoria sin cambiar el servicio.
+**Por qué esto importa para las pruebas:** el servicio depende del protocolo, no de SQLite. En `tests/test_sync_service.py` se usa un `FakeTurso` y repositorios reales sobre una base temporal; en otros Deadlines podrías usar un repositorio en memoria sin cambiar el servicio.
 
 ---
 
@@ -1333,7 +1383,7 @@ Si el valor por defecto de `deadline_id` fuera `None`, no se podría distinguir 
 
 **Efecto secundario esperado:** si creas una tarea nueva, el denominador sube y el porcentaje baja. Es correcto: tienes más trabajo pendiente.
 
-##### Clase `TareaService` (líneas 38-162)
+##### Clase `TareaService` (líneas 38-178)
 
 | Líneas | Explicación |
 |---|---|
@@ -1341,19 +1391,22 @@ Si el valor por defecto de `deadline_id` fuera `None`, no se podría distinguir 
 | 46-63 | `crear`: construye `Tarea` (acepta `deadline_id` y `fecha` opcionales), la guarda, notifica y la devuelve. |
 | 65-85 | `editar`: obtiene la tarea (lanza `NoEncontrado` si no existe), llama a `actualizar` (incluido `fecha`), guarda, notifica y devuelve. |
 | 87-92 | `completar`: si `tarea.completar()` devuelve `True` (hubo transición), guarda y notifica. Si ya estaba completada, no hace nada. |
-| 94-99 | `reabrir`: análogo. |
-| 101-106 | `alternar`: siempre guarda y notifica, porque el estado cambia. |
-| 108-111 | `eliminar`: comprueba que exista y llama a `repo.delete` (soft delete). |
-| 114-115 | `obtener`: devuelve la tarea o lanza `NoEncontrado`. |
-| 117-128 | `listar`: delega en el repo; si se pasa `periodo`, filtra con `Tarea.en_periodo(periodo, hoy)` (las tareas sin fecha quedan fuera). |
-| 130-135 | `listar_por_deadline`: delega. |
-| 137-151 | `progreso_diario`: lista todas, cuenta las completadas cuyo `updated_at` convertido a hora local cae en `hoy`, cuenta las pendientes y devuelve `ProgresoDiario`. |
-| 153-157 | `_obtener`: helper que lanza `NoEncontrado` con un mensaje claro. |
-| 159-162 | `_notificar`: publica `TAREAS_CAMBIADAS` y luego `DATOS_CAMBIADOS`. |
+| 94-97 | `tareas_hoy_estan_cumplidas`: lista las tareas con fecha de hoy y devuelve `bool(tareas_hoy) and all(t.completada ...)`. La guardia `bool(...)` evita que `all([])` devuelva `True` cuando no hay tareas. |
+| 99-104 | `reabrir`: análogo. |
+| 106-111 | `alternar`: siempre guarda y notifica, porque el estado cambia. |
+| 113-116 | `eliminar`: comprueba que exista y llama a `repo.delete` (soft delete). |
+| 119-120 | `obtener`: devuelve la tarea o lanza `NoEncontrado`. |
+| 124-139 | `listar`: delega en el repo; si se pasa `periodo`, filtra con `Tarea.en_periodo(periodo, hoy)` (las tareas sin fecha quedan fuera). |
+| 141-146 | `listar_por_deadline`: delega. |
+| 148-165 | `progreso_diario`: lista todas, cuenta las completadas y pendientes cuya `fecha` es `hoy` y devuelve `ProgresoDiario`. |
+| 168-172 | `_obtener`: helper que lanza `NoEncontrado` con un mensaje claro. |
+| 174-178 | `_notificar`: publica `TAREAS_CAMBIADAS` y luego `DATOS_CAMBIADOS`. |
 
-**Detalle de `progreso_diario` (línea 128):** `t.updated_at.astimezone().date() == hoy` convierte la marca UTC a la zona local del sistema antes de comparar. Si no se hiciera, una tarea completada a las 23:00 hora local podría contar como del día siguiente en UTC.
+**Detalle de `progreso_diario` (línea 148):** usa `t.fecha == hoy`, no `updated_at`. Así el progreso diario coincide con la vista Diaria: solo cuentan las tareas planificadas para hoy. Las tareas sin fecha no entran en el porcentaje.
 
-**Detalle de `_notificar` (líneas 144-146):** se publican dos eventos. El específico permite que las vistas de tareas hagan un refresco propio; el genérico permite que el shell actualice el progreso y el contador de sincronización. Podría haberse usado solo `DATOS_CAMBIADOS`, pero el evento específico deja claro qué cambió y permite suscripciones más selectivas.
+**Detalle de `tareas_hoy_estan_cumplidas` (línea 94):** alimenta la celebración del 100 %. Debe devolver `False` con lista vacía; de lo contrario la app celebraría al abrirse sin haber completado nada.
+
+**Detalle de `_notificar` (líneas 174-178):** se publican dos eventos. El específico permite que las vistas de tareas hagan un refresco propio; el genérico permite que el shell actualice el progreso y el contador de sincronización. Podría haberse usado solo `DATOS_CAMBIADOS`, pero el evento específico deja claro qué cambió y permite suscripciones más selectivas.
 
 **Idempotencia:** `completar` dos veces no genera dos escrituras ni dos eventos. Esto se prueba en `test_tarea_service.py:29-35`.
 
@@ -1407,7 +1460,7 @@ Si el valor por defecto de `deadline_id` fuera `None`, no se podría distinguir 
 
 ### 8.21 Dominio `tareas`: la vista
 
-#### `src/domains/tareas/presentation/tareas_view.py` (452 líneas)
+#### `src/domains/tareas/presentation/tareas_view.py` (477 líneas)
 
 **Propósito:** mostrar la lista, permitir crear/editar/eliminar/completar, filtrar por periodo y disparar la celebración.
 
@@ -1421,96 +1474,103 @@ Si el valor por defecto de `deadline_id` fuera `None`, no se podría distinguir 
 - `Periodo` para el filtro diario/semanal/mensual.
 - `AppContext` para acceder a los servicios.
 - Colores del tema.
-- Widgets reutilizables (incluidos `selector_fecha`, `selector_periodo`, `actualizar_selector_periodo` y `fecha_corta`).
+- Widgets reutilizables (incluidos `DeslizarCompletar`, `selector_fecha`, `selector_periodo`, `actualizar_selector_periodo` y `fecha_corta`).
 - `class TareasView(ft.Column)`: la vista es una columna con scroll.
 
-##### Constructor (líneas 51-123)
+##### Constructor (líneas 50-123)
 
 | Líneas | Explicación |
 |---|---|
-| 52 | `super().__init__(expand=True, spacing=14, scroll=ft.ScrollMode.AUTO)`: ocupa el espacio y permite desplazarse. |
-| 53 | Guarda el contexto. |
-| 54 | `_periodo = Periodo.DIARIO`: por defecto la lista muestra solo las tareas de hoy. |
-| 55-56 | `_desde` y `_hasta = None`: sin rango personalizado. |
-| 57 | `_celebrando = False`: evita refrescos durante la animación. |
-| 59-66 | `selector_periodo(...)`: menú vertical de fecha con "Todas / Diaria / Mañana", iniciado en `"diario"`. |
-| 67-84 | `_texto_rango` y `_barra_rango`: barra que aparece cuando se elige un plazo de fechas. |
-| 86 | `_lista`: columna donde se van a insertar las tarjetas. |
-| 88-123 | `controls`: encabezado con el botón `+`, fila de periodo (selector + botón de rango), barra de rango y lista. **No hay campo de agregado rápido**: crear siempre abre el formulario. |
-| 121-122 | Se suscribe a cambios de tareas y de deadlines (si cambia un proyecto, hay que refrescar los chips). |
-| 123 | Primer refresco, ya con la vista diaria aplicada. |
+| 51 | `super().__init__(expand=True, spacing=14, scroll=ft.ScrollMode.AUTO)`: ocupa el espacio y permite desplazarse. |
+| 52 | Guarda el contexto. |
+| 53 | `_periodo = Periodo.DIARIO`: por defecto la lista muestra solo las tareas de hoy. |
+| 54-55 | `_desde` y `_hasta = None`: sin rango personalizado. |
+| 56 | `_celebrando = False`: evita refrescos durante la animación. |
+| 58-65 | `selector_periodo(...)`: menú vertical de fecha con "Todas / Diaria / Mañana", iniciado en `"diario"`. |
+| 66-83 | `_texto_rango` y `_barra_rango`: barra que aparece cuando se elige un plazo de fechas. |
+| 85 | `_lista`: columna donde se van a insertar las tarjetas. |
+| 87-118 | `controls`: encabezado con el botón `+`, fila de periodo (selector + botón de rango), barra de rango y lista. **No hay campo de agregado rápido**: crear siempre abre el formulario. |
+| 120-121 | Se suscribe a cambios de tareas y de deadlines (si cambia un proyecto, hay que refrescar los chips). |
+| 122 | Primer refresco, ya con la vista diaria aplicada. |
 
-**Por qué el botón `+` abre el formulario completo:** se eliminó el input rápido para que toda tarea pase por las mismas validaciones y permita elegir descripción, prioridad, proyecto y fecha desde el principio. El botón del encabezado (`tareas_view.py:91-96`) llama a `_abrir_dialogo()` sin argumentos.
+**Por qué el botón `+` abre el formulario completo:** se eliminó el input rápido para que toda tarea pase por las mismas validaciones y permita elegir descripción, prioridad, proyecto y fecha desde el principio. El botón del encabezado (`tareas_view.py:92-97`) llama a `_abrir_dialogo()` sin argumentos.
 
 
-##### Eventos (líneas 126-228)
+##### Eventos (líneas 125-236)
 
 | Líneas | Explicación |
 |---|---|
-| 126-128 | `_on_cambio`: si **no** se está celebrando, refresca. Si se está celebrando, ignora el evento para no cortar la animación. |
-| 130-139 | `_cambiar_periodo(valor)`: recibe el valor elegido en el menú (no un evento), limpia el rango personalizado, traduce `"todas"` o un valor de `Periodo` a `self._periodo` y refresca. |
-| 141-147 | `_elegir_rango`: abre `abrir_selector_rango` con las fechas actuales. |
-| 149-162 | `_aplicar_rango`: guarda `desde`/`hasta`, desactiva el periodo, pone la etiqueta del menú en "Plazo" con `actualizar_selector_periodo`, muestra la barra y refresca. |
-| 164-171 | `_limpiar_rango`: borra el rango y vuelve a la vista **diaria**, tanto en `self._periodo` como en la etiqueta del selector. |
-| 173-178 | `_actualizar_filtros_ui`: actualiza la barra de rango si la vista ya está montada. La etiqueta del selector la actualiza `actualizar_selector_periodo`. |
-| 180-197 | `_alternar`: activa `_celebrando`; llama a `completar` o `reabrir`; si hay error, avisa, desactiva la celebración y refresca; si se completó, lanza `_celebrar` como tarea; si se reabrió, desactiva y refresca. |
-| 199-204 | `_celebrar`: `await` de la animación; en `finally` desactiva la celebración y refresca, pase lo que pase. |
-| 206-228 | `_eliminar`: define `confirmar`, que cierra el diálogo y llama a `eliminar`; muestra un `AlertDialog` con Cancelar y Eliminar. |
+| 125-127 | `_on_cambio`: si **no** se está celebrando, refresca. Si se está celebrando, ignora el evento para no cortar la animación. |
+| 129-138 | `_cambiar_periodo(valor)`: recibe el valor elegido en el menú (no un evento), limpia el rango personalizado, traduce `"todas"` o un valor de `Periodo` a `self._periodo` y refresca. |
+| 140-146 | `_elegir_rango`: abre `abrir_selector_rango` con las fechas actuales. |
+| 148-161 | `_aplicar_rango`: guarda `desde`/`hasta`, desactiva el periodo, pone la etiqueta del menú en "Plazo" con `actualizar_selector_periodo`, muestra la barra y refresca. |
+| 163-170 | `_limpiar_rango`: borra el rango y vuelve a la vista **diaria**, tanto en `self._periodo` como en la etiqueta del selector. |
+| 172-177 | `_actualizar_filtros_ui`: actualiza la barra de rango si la vista ya está montada. La etiqueta del selector la actualiza `actualizar_selector_periodo`. |
+| 179-198 | `_alternar`: activa `_celebrando`; llama a `completar` o `reabrir`; si hay error, avisa, desactiva la celebración y refresca. Al completar, agenda `_celebrar` y, si `tareas_hoy_estan_cumplidas()` es `True`, agenda también `_celebrar_100`. |
+| 200-205 | `_celebrar_100`: `await` de `explosion_100`; en `finally` desactiva la celebración y refresca. |
+| 207-212 | `_celebrar`: `await` de la animación de la tarjeta; en `finally` desactiva la celebración y refresca. |
+| 214-236 | `_eliminar`: define `confirmar`, que cierra el diálogo y llama a `eliminar`; muestra un `AlertDialog` con Cancelar y Eliminar. |
 
 **Por qué `_celebrando`:** al completar, el servicio publica eventos y la vista se refrescaría de inmediato, reconstruyendo las tarjetas y perdiendo la referencia al `Container` que se está animando. La bandera bloquea ese refresco hasta que la animación termina.
 
-**Por qué `finally` (línea 203):** si `effects.celebrar` lanza una excepción no controlada, la bandera quedaría en `True` para siempre y la vista dejaría de refrescarse. `finally` garantiza la limpieza.
+**Por qué `_celebrar_100` usa `run_task`:** es `async`; llamarla directamente solo crea una coroutine que nunca se ejecuta. `page.run_task` la agenda en el bucle de Flet.
 
-**Por qué se usa `self.page.run_task` (línea 196):** `_celebrar` es `async`. Flet necesita que las corrutinas se ejecuten a través de su bucle de eventos. `run_task` las agenda sin bloquear.
+**Por qué `finally` (línea 204):** si `effects` lanza una excepción no controlada, la bandera quedaría en `True` para siempre y la vista dejaría de refrescarse. `finally` garantiza la limpieza.
 
-##### Render (líneas 231-279)
+**Por qué se usa `self.page.run_task` (líneas 193-195):** `_celebrar` y `_celebrar_100` son `async`. Flet necesita que las corrutinas se ejecuten a través de su bucle de eventos. `run_task` las agenda sin bloquear.
+
+##### Render (líneas 239-287)
 
 | Líneas | Explicación |
 |---|---|
-| 231-272 | `refrescar`: lista con `incluir_completadas=True`, `periodo=self._periodo`, `desde` y `hasta`; si falla, registra y usa lista vacía. |
-| 244 | Limpia la lista de controles. |
-| 245-267 | Si no hay tareas, muestra un `estado_vacio` distinto según haya un rango personalizado, un periodo activo o ningún filtro. |
-| 269-270 | Si hay tareas, crea una tarjeta por cada una. |
-| 274-279 | `_actualizar`: si `self.page` existe, actualiza solo la lista. |
+| 239-280 | `refrescar`: lista con `incluir_completadas=True`, `periodo=self._periodo`, `desde` y `hasta`; si falla, registra y usa lista vacía. |
+| 251 | Limpia la lista de controles. |
+| 252-276 | Si no hay tareas, muestra un `estado_vacio` distinto según haya un rango personalizado, un periodo activo o ningún filtro. |
+| 278 | Si hay tareas, crea una tarjeta por cada una. |
+| 282-287 | `_actualizar`: si `self.page` existe, actualiza solo la lista. |
 
 **Por qué el filtrado por fecha va al servicio y no a la vista:** `TareaService.listar` recibe `periodo`/`desde`/`hasta` y aplica `Tarea.en_periodo` o `en_rango`. La vista solo pinta el resultado, así la misma regla se prueba sin UI.
 
 **Por qué `if self.page is not None`:** una vista puede construirse antes de estar montada en la página. Llamar a `update()` sin página lanzaría un error. Es una defensa habitual en Flet.
 
-##### Tarjeta de tarea (líneas 281-362)
+##### Tarjeta de tarea (líneas 289-388)
 
 | Líneas | Explicación |
 |---|---|
-| 282 | Crea el contenedor con `tarjeta(ft.Container(), padding=12)`. Se rellena después. |
-| 284-288 | Checkbox con el estado actual; `on_change` captura `t=tarea` y `c=contenedor` con valores por defecto. |
-| 290-302 | Título: tamaño 14.5, seminegrita; si está completada, color suave y tachado. |
-| 304 | Metadatos empiezan con la píldora de prioridad. |
-| 305-313 | Si tiene deadline, busca su título y añade un chip con icono de carpeta. |
-| 314-318 | Si tiene `fecha`, añade un chip con la fecha en formato corto (`fecha_corta`). |
-| 319-321 | `detalle`: título + fila de metadatos con `wrap=True` (los chips pasan a otra línea si no caben). |
-| 323-334 | Si hay descripción, se añade **en su propia línea** con `max_lines=1` y elipsis. |
-| 336-360 | Fila principal: checkbox, columna expandible con el detalle, botón editar y botón eliminar. |
-| 362 | Devuelve el contenedor. |
+| 289-297 | Obtiene `(fondo, borde, resplandor)` con `estilo_tarjeta_prioridad()` y crea la tarjeta pastel con halo. |
+| 299-313 | Título: 15.5 px si es P1 y 15 px en el resto; W800 en P1 no completada, W700 en el resto; si está completada, color suave y tachado. |
+| 315 | Metadatos empiezan con la píldora `P1 · Hazlo ahora` (o la acción de su prioridad). |
+| 316-324 | Si tiene deadline, busca su título y añade un chip con icono de carpeta. |
+| 325-328 | Si tiene `fecha`, añade un chip con la fecha en formato corto (`fecha_corta`). |
+| 330-332 | `detalle`: título + fila de metadatos con `wrap=True` (los chips pasan a otra línea si no caben). |
+| 334-345 | Si hay descripción, se añade **en su propia línea** con `max_lines=1` y elipsis. |
+| 347-351 | `DeslizarCompletar`: pasando `tarea.completada`; `on_complete` y `on_reabrir` capturan `t=tarea` y `c=contenedor`. |
+| 353-387 | Columna: fila superior con detalle expandible + botones editar/eliminar, y debajo la barra deslizable a todo el ancho. |
+| 388 | Devuelve el contenedor. |
 
-**El bug importante que se corrigió (líneas 323-334):** antes, la descripción era un `Text` con `expand=True` dentro de un `Row(wrap=True)`. En Flutter, un hijo expandible dentro de un `Row` con `wrap` rompe las restricciones de layout y provoca el temido rectángulo gris de error. La solución fue sacar la descripción del `Row` y ponerla como una línea más de la columna. El comentario del código lo explica para que nadie lo vuelva a meter.
+**Énfasis por prioridad:** la tarjeta entera cambia de color, no solo la píldora. P1 usa fondo rojo pastel, borde rosa y halo rosa; P2 amarillo; P3 celeste; P4 gris. Además, P1 lleva el título en W800 y la píldora muestra la acción ("Hazlo ahora"). Así la importancia se percibe antes de leer el texto.
 
-**Por qué las lambdas usan `lambda e, t=tarea:`:** si escribieras `lambda e: self._alternar(tarea, ...)`, todas las lambdas del bucle capturarían la **última** `tarea` de la iteración. El valor por defecto `t=tarea` congela el valor de esa iteración. Es un error clásico de Python.
+**Por qué se quitó el checkbox:** el gesto de arrastrar comunica mejor el "esfuerzo" de cerrar una tarea y evita marcar/desmarcar por accidente con un toque. El estado completado se ve como barra verde con el pulsador a la derecha; para reabrir se arrastra el pulsador a la izquierda.
 
-##### Diálogo de creación/edición (líneas 365-452)
+**El bug importante que se corrigió (líneas 334-345):** antes, la descripción era un `Text` con `expand=True` dentro de un `Row(wrap=True)`. En Flutter, un hijo expandible dentro de un `Row` con `wrap` rompe las restricciones de layout y provoca el temido rectángulo gris de error. La solución fue sacar la descripción del `Row` y ponerla como una línea más de la columna. El comentario del código lo explica para que nadie lo vuelva a meter.
+
+**Por qué las lambdas usan `lambda e, t=tarea:`:** si escribieras `lambda e: self._abrir_dialogo(tarea)`, todas las lambdas del bucle capturarían la **última** `tarea` de la iteración. El valor por defecto `t=tarea` congela el valor de esa iteración. Es un error clásico de Python. En el deslizable no se recibe evento, por eso las lambdas no llevan `e`.
+
+##### Diálogo de creación/edición (líneas 390-477)
 
 | Líneas | Explicación |
 |---|---|
-| 366 | `es_edicion = tarea is not None`. |
-| 367 | Campo título, precargado si se edita. |
-| 368-373 | Campo descripción multilínea de 3 líneas. |
-| 375-383 | Genera opciones de prioridad: valor numérico y texto `"P1 · Importante y urgente (Hazlo ahora)"`. |
-| 379-383 | Selector de prioridad, con `"1"` por defecto. |
-| 385-392 | Carga deadlines y crea opciones; la primera es `("", "Sin proyecto")`. |
-| 394-397 | `fecha_holder` y `selector_fecha`: en tareas nuevas la fecha inicial es `date.today()`; al editar se usa `tarea.fecha`. |
-| 399-425 | `guardar`: lee los campos (incluida `fecha_holder["valor"]`), convierte prioridad y deadline, llama a `editar` o `crear`, captura `CaosError` y cierra el diálogo si todo va bien. |
-| 427-452 | Muestra el `AlertDialog` con los campos (incluido `campo_fecha`) y los botones Cancelar/Guardar. |
+| 390 | `es_edicion = tarea is not None`. |
+| 391 | Campo título, precargado si se edita. |
+| 392-397 | Campo descripción multilínea de 3 líneas. |
+| 399-407 | Genera opciones de prioridad: valor numérico y texto `"P1 · Importante y urgente (Hazlo ahora)"`. |
+| 403-407 | Selector de prioridad, con `"1"` por defecto. |
+| 409-416 | Carga deadlines y crea opciones; la primera es `("", "Sin proyecto")`. |
+| 418-421 | `fecha_holder` y `selector_fecha`: en tareas nuevas la fecha inicial es `date.today()`; al editar se usa `tarea.fecha`. |
+| 423-450 | `guardar`: lee los campos (incluida `fecha_holder["valor"]`), convierte prioridad y deadline, llama a `editar` o `crear`, captura `CaosError` y cierra el diálogo si todo va bien. |
+| 452-477 | Muestra el `AlertDialog` con los campos (incluido `campo_fecha`) y los botones Cancelar/Guardar. |
 
-**Detalle de la fecha por defecto (líneas 394-396):** `{"valor": tarea.fecha if tarea else date.today()}`. Así toda tarea nueva nace con la fecha de hoy y aparece de inmediato en la vista diaria; al editar nunca se pisa la fecha que ya tenía.
+**Detalle de la fecha por defecto (líneas 418-420):** `{"valor": tarea.fecha if tarea else date.today()}`. Así toda tarea nueva nace con la fecha de hoy y aparece de inmediato en la vista diaria; al editar nunca se pisa la fecha que ya tenía.
 
 **Detalle de `deadline_id = campo_deadline.value or None`:** el desplegable usa `""` para "sin proyecto". Al convertir a `None`, la entidad guarda `NULL` en SQLite.
 
@@ -1549,7 +1609,7 @@ Si el valor por defecto de `deadline_id` fuera `None`, no se podría distinguir 
 
 **Diferencia con `Tarea`:** un deadline no tiene prioridad ni vínculo a otro proyecto. Su estado es binario (`completado`) y su información temporal es una fecha, no una marca de creación.
 
-**`esta_vencido` y proyectos completados:** un proyecto terminado no se considera vencido aunque su fecha haya pasado. Es una regla de negocio deliberada y se prueba en `test_deadlines.py:28-32`.
+**`esta_vencido` y Deadlines completados:** un proyecto terminado no se considera vencido aunque su fecha haya pasado. Es una regla de negocio deliberada y se prueba en `test_deadlines.py:28-32`.
 
 **Fechas ISO:** `date.fromisoformat("2026-12-24")` produce `date(2026, 12, 24)`. El formato es `AAAA-MM-DD`, que es el que SQLite guarda como texto.
 
@@ -1570,7 +1630,7 @@ Si el valor por defecto de `deadline_id` fuera `None`, no se podría distinguir 
 | 21 | `list_pending`. |
 | 23 | `mark_synced(ids)`. |
 
-Es más pequeño que el de tareas porque un deadline no se filtra por otro deadline ni necesita listar "sueltos". La vista de proyectos solo necesita listar y calcular progreso.
+Es más pequeño que el de tareas porque un deadline no se filtra por otro deadline ni necesita listar "sueltos". La vista de Deadlines solo necesita listar y calcular progreso.
 
 ---
 
@@ -1578,7 +1638,7 @@ Es más pequeño que el de tareas porque un deadline no se filtra por otro deadl
 
 #### `src/domains/deadlines/application/deadline_service.py` (155 líneas)
 
-**Propósito:** gestionar proyectos y, además, calcular su avance a partir de las tareas vinculadas y desvincular tareas al eliminar.
+**Propósito:** gestionar Deadlines y, además, calcular su avance a partir de las tareas vinculadas y desvincular tareas al eliminar.
 
 ##### Estructuras de resultado (líneas 20-35)
 
@@ -1604,7 +1664,7 @@ Es más pequeño que el de tareas porque un deadline no se filtra por otro deadl
 | 120-121 | `obtener`: helper con `NoEncontrado`. |
 | 123-124 | `listar`: delega. |
 | 126-129 | `progreso(deadline_id)`: lista las tareas del proyecto, cuenta completadas y total. |
-| 131-143 | `resumen(...)`: recorre los deadlines y devuelve `ResumenDeadline`; si se pasa `periodo`, filtra por `fecha_limite` con `dentro(...)` (los proyectos sin fecha quedan fuera). |
+| 131-143 | `resumen(...)`: recorre los deadlines y devuelve `ResumenDeadline`; si se pasa `periodo`, filtra por `fecha_limite` con `dentro(...)` (los Deadlines sin fecha quedan fuera). |
 | 145-149 | `_obtener`: lanza `NoEncontrado` si no existe. |
 | 151-155 | `_notificar`: publica `DEADLINES_CAMBIADOS`; si se pidió, también `TAREAS_CAMBIADAS`; y siempre `DATOS_CAMBIADOS`. |
 
@@ -1612,7 +1672,7 @@ Es más pequeño que el de tareas porque un deadline no se filtra por otro deadl
 
 **Por qué se desvinculan las tareas antes de borrar:** aunque el esquema tenga `ON DELETE SET NULL`, el borrado es lógico (`deleted=1`), no físico, así que la clave foránea no se activaría. Hacerlo explícito garantiza que las tareas queden sueltas y se sincronicen con `deadline_id=NULL`.
 
-**Complejidad del resumen:** por cada deadline se hace una consulta a tareas. Con pocos proyectos es aceptable. Si hubiera cientos, se podría hacer una sola consulta agrupada. Es una mejora anotada, no un bug.
+**Complejidad del resumen:** por cada deadline se hace una consulta a tareas. Con pocos Deadlines es aceptable. Si hubiera cientos, se podría hacer una sola consulta agrupada. Es una mejora anotada, no un bug.
 
 **Detalle de `incluir_tareas` (líneas 143-147):** editar un proyecto no cambia sus tareas, así que no hace falta avisar a la vista de tareas. Completar o eliminar sí, porque el checkbox o el vínculo cambian.
 
@@ -1652,7 +1712,7 @@ ORDER BY completado ASC,
 3. Fecha más próxima primero.
 4. Si empatan, el más reciente primero.
 
-**Por qué `CASE WHEN ... THEN 1 ELSE 0 END`:** en SQLite, `NULL` se ordena antes que cualquier valor en un `ORDER BY ASC`. Eso pondría los proyectos sin fecha al principio, que no es lo deseado. El `CASE` convierte "sin fecha" en 1 y "con fecha" en 0, forzando que los que tienen fecha vayan primero.
+**Por qué `CASE WHEN ... THEN 1 ELSE 0 END`:** en SQLite, `NULL` se ordena antes que cualquier valor en un `ORDER BY ASC`. Eso pondría los Deadlines sin fecha al principio, que no es lo deseado. El `CASE` convierte "sin fecha" en 1 y "con fecha" en 0, forzando que los que tienen fecha vayan primero.
 
 **Fecha en la base:** se guarda como `TEXT` ISO (`"2026-12-24"`), legible y ordenable alfabéticamente porque el formato es fijo.
 
@@ -1662,7 +1722,7 @@ ORDER BY completado ASC,
 
 #### `src/domains/deadlines/presentation/deadlines_view.py` (414 líneas)
 
-**Propósito:** listar proyectos con su avance, permitir crear/editar/completar/eliminar, filtrar por periodo y elegir fecha con un calendario.
+**Propósito:** listar Deadlines con su avance, permitir crear/editar/completar/eliminar, filtrar por periodo y elegir fecha con un calendario.
 
 ##### Constructor (líneas 44-111)
 
@@ -1670,7 +1730,7 @@ ORDER BY completado ASC,
 |---|---|
 | 45-46 | `class DeadlinesView(ft.Column)`; `expand=True`, `spacing=14`, scroll automático. |
 | 46 | Guarda el contexto. |
-| 47 | `_periodo = Periodo.SEMANAL`: por defecto la vista muestra los proyectos de la semana actual. |
+| 47 | `_periodo = Periodo.SEMANAL`: por defecto la vista muestra los Deadlines de la semana actual. |
 | 48-49 | `_desde` y `_hasta = None`: sin rango personalizado. |
 | 50 | `_lista`: columna de tarjetas. |
 | 52-54 | `selector_periodo(...)`: menú vertical iniciado en `"semanal"`. |
@@ -1754,7 +1814,7 @@ ORDER BY completado ASC,
 
 **Detalle de `resumen`:** `" ".join(self.contenido.split())` elimina saltos de línea para que la tarjeta no crezca. `texto[:157] + "..."` mantiene el resultado en 160 caracteres exactos.
 
-**Validación del título:** una nota sin título no se permite. Si quieres una nota rápida sin título, tendrías que cambiar la regla en `Titulo`, pero afectaría a tareas y proyectos también. Es una decisión consciente del kernel compartido.
+**Validación del título:** una nota sin título no se permite. Si quieres una nota rápida sin título, tendrías que cambiar la regla en `Titulo`, pero afectaría a tareas y Deadlines también. Es una decisión consciente del kernel compartido.
 
 ---
 
@@ -1879,7 +1939,7 @@ if buscar and buscar.strip():
 | 113-115 | `_cambiar_busqueda`: guarda el texto y refresca. |
 | 117-143 | `refrescar`: lista con búsqueda; si falla, registra y usa lista vacía. Si no hay notas, muestra estado vacío; si hay, construye un diccionario `id → deadline` **una sola vez** y crea las tarjetas. |
 
-**Por qué el diccionario de deadlines (línea 135):** sin él, cada tarjeta recorrería la lista completa de proyectos para encontrar el suyo (O(n×m)). Con el diccionario, cada búsqueda es O(1). Es una optimización sencilla y didáctica.
+**Por qué el diccionario de deadlines (línea 135):** sin él, cada tarjeta recorrería la lista completa de Deadlines para encontrar el suyo (O(n×m)). Con el diccionario, cada búsqueda es O(1). Es una optimización sencilla y didáctica.
 
 ##### Tarjeta (líneas 145-224)
 
@@ -1895,7 +1955,7 @@ if buscar and buscar.strip():
 
 **Por qué el título tiene `expand=True` (línea 170):** la columna del título ocupa todo el ancho restante después de las acciones. Al reducir los botones, el texto gana espacio y puede mostrar más caracteres antes de la elipsis.
 
-**Detalle de la condición `nota.deadline_id in deadlines` (línea 149):** si el proyecto fue eliminado, la nota podría conservar el id. El diccionario solo contiene proyectos visibles, así que simplemente no se muestra el chip. No se rompe nada.
+**Detalle de la condición `nota.deadline_id in deadlines` (línea 149):** si el proyecto fue eliminado, la nota podría conservar el id. El diccionario solo contiene Deadlines visibles, así que simplemente no se muestra el chip. No se rompe nada.
 
 **`nota.resumen` vs `nota.contenido`:** la tarjeta muestra el resumen recortado; el diálogo `_ver` muestra el contenido completo en Markdown.
 
@@ -1967,7 +2027,7 @@ if buscar and buscar.strip():
 
 ---
 
-### 8.34 `tests/test_tarea_service.py` — casos de uso (14 pruebas)
+### 8.34 `tests/test_tarea_service.py` — casos de uso (17 pruebas)
 
 | Líneas | Prueba | Qué demuestra |
 |---|---|---|
@@ -1975,24 +2035,29 @@ if buscar and buscar.strip():
 | 30-36 | `test_completar_es_idempotente_y_persiste` | Completar dos veces no rompe y el estado queda guardado. |
 | 39-41 | `test_reabrir_una_tarea_pendiente_no_falla` | Reabrir algo ya pendiente es seguro. |
 | 44-47 | `test_alternar` | Alterna en ambos sentidos. |
-| 50-57 | `test_editar_campos_parciales` | Editar solo el título conserva prioridad y descripción. |
-| 60-68 | `test_editar_permite_vincular_y_desvincular_deadline` | `deadline_id` se puede poner y quitar. |
-| 71-79 | `test_eliminar_usa_borrado_logico` | La tarea desaparece de `listar` pero sigue pendiente de sync con `deleted=True`. |
-| 82-88 | `test_operar_sobre_id_inexistente_lanza_no_encontrado` | Los tres comandos lanzan `NoEncontrado`. |
-| 91-103 | `test_progreso_diario` | 1 completada, 2 pendientes, 3 totales, 33 %. |
-| 106-109 | `test_progreso_sin_tareas_es_cero` | Sin tareas, 0 % y "0 de 0 hoy". |
-| 112-122 | `test_progreso_ignora_tareas_completadas_otro_dia` | Modifica `updated_at` a 2020 y comprueba que no cuenta para hoy. |
-| 125-131 | `test_crear_con_fecha_y_editar_fecha` | Crear con `fecha` y quitarla con `editar(fecha=None)`. |
-| 133-147 | `test_listar_filtra_por_periodo` | Diario/semanal/mensual con una fecha fija; las tareas sin fecha quedan fuera. |
-| 149-152 | `test_listar_sin_periodo_devuelve_todas` | Sin `periodo`, aparecen todas. |
+| 50-51 | `test_tareas_hoy_cumplidas_requiere_al_menos_una_tarea` | Sin tareas de hoy devuelve `False`, evitando el falso 100 %. |
+| 54-64 | `test_tareas_hoy_cumplidas_solo_si_todas_las_de_hoy_terminaron` | Con una pendiente de hoy devuelve `False`; al completarla, `True`. Ignora las de mañana. |
+| 67-74 | `test_editar_campos_parciales` | Editar solo el título conserva prioridad y descripción. |
+| 77-85 | `test_editar_permite_vincular_y_desvincular_deadline` | `deadline_id` se puede poner y quitar. |
+| 88-96 | `test_eliminar_usa_borrado_logico` | La tarea desaparece de `listar` pero sigue pendiente de sync con `deleted=True`. |
+| 99-105 | `test_operar_sobre_id_inexistente_lanza_no_encontrado` | Los tres comandos lanzan `NoEncontrado`. |
+| 108-121 | `test_progreso_diario` | Crea las tareas con `fecha=hoy`: 1 completada, 2 pendientes, 3 totales, 33 %. |
+| 124-127 | `test_progreso_sin_tareas_es_cero` | Sin tareas, 0 % y "0 de 0 hoy". |
+| 130-140 | `test_progreso_ignora_tareas_completadas_otro_dia` | Modifica `updated_at` a 2020; con la regla actual basada en `fecha`, la tarea sin fecha tampoco cuenta. |
+| 143-148 | `test_crear_con_fecha_y_editar_fecha` | Crear con `fecha` y quitarla con `editar(fecha=None)`. |
+| 151-164 | `test_listar_filtra_por_periodo` | Diario/semanal/mensual con una fecha fija; las tareas sin fecha quedan fuera. |
+| 167-170 | `test_listar_sin_periodo_devuelve_todas` | Sin `periodo`, aparecen todas. |
+| 173-186 | `test_listar_filtra_por_manana_y_por_rango` | Filtra por mañana y por `[desde, hasta]`. |
 
-**Detalle de la última prueba (líneas 114-118):** accede a `tareas._repo._db` para modificar la fecha directamente. Es una prueba de integración que necesita saltarse la API para simular un dato antiguo. En código de producción no se debe tocar `_db`.
+**Detalle de las pruebas del 100 % (líneas 50-64):** la primera cubre el caso `all([])`; la segunda mezcla tareas de hoy y de mañana para confirmar que solo cuentan las de hoy.
+
+**Detalle de `test_progreso_diario` (líneas 108-121):** crea las tareas con `fecha=hoy` porque `progreso_diario` ya no usa `updated_at`, sino la fecha planificada.
 
 **Lo que confirma la prueba de eventos:** el orden `["tareas", "datos"]` demuestra que `_notificar` publica primero el evento específico y luego el genérico.
 
 ---
 
-### 8.35 `tests/test_deadlines.py` — proyectos (12 pruebas)
+### 8.35 `tests/test_deadlines.py` — Deadlines (12 pruebas)
 
 | Líneas | Prueba | Qué demuestra |
 |---|---|---|
@@ -2172,10 +2237,10 @@ if buscar and buscar.strip():
 | 30-42 | Imports de servicios, repositorios, prioridad, bus y base. |
 | 44-45 | `DESTINO = artifacts/` y título de la ventana. |
 | 47-50 | Activa DPI awareness en Windows para que las coordenadas de la ventana coincidan con los píxeles reales en pantallas escaladas. |
-| 54-133 | `sembrar_demo(db)`: crea un bus y los servicios; crea tres proyectos (lanzamiento web, mudanza, curso); crea seis tareas (una completada); crea tres notas. |
+| 54-133 | `sembrar_demo(db)`: crea un bus y los servicios; crea tres Deadlines (lanzamiento web, mudanza, curso); crea seis tareas (una completada); crea tres notas. |
 | 137-144 | `_rect_ventana()`: busca la ventana por título, la trae al frente y obtiene su rectángulo. |
 | 147-162 | `_capturar(nombre)`: mueve el cursor fuera (para que un tooltip no salga en la foto), espera, obtiene el rectángulo, captura con `ImageGrab` y guarda. |
-| 165-216 | `capturar(page)`: espera a que la ventana esté lista, trae al frente, captura tareas, navega a proyectos y notas, abre diálogos, captura y cierra la ventana. |
+| 165-216 | `capturar(page)`: espera a que la ventana esté lista, trae al frente, captura tareas, navega a Deadlines y notas, abre diálogos, captura y cierra la ventana. |
 | 219-223 | `main(page)`: llama al `main` real de la app y agenda `capturar`. |
 | 226-241 | Punto de entrada: en Windows mata procesos `flet.exe` viejos; usa una base temporal `caos_demo_ui.db`; la borra si existe; siembra; cierra; ejecuta Flet. |
 
@@ -2248,6 +2313,68 @@ if buscar and buscar.strip():
 | 70-73 | `test_etiquetas` | `etiqueta` devuelve "Diario", "Semanal" y "Mensual". |
 
 **Por qué fechas fijas:** igual que en `test_deadlines.py`, una prueba no debe cambiar de resultado según el día en que se ejecute. `MIERCOLES = date(2026, 11, 4)` es miércoles, así que su semana es 2–8 de noviembre.
+
+---
+
+### 8.47 `scripts/test.py` — demo de "deslizar para completar"
+
+**Propósito:** prototipo independiente de la app que muestra cómo arrastrar un botón dentro de un carril para marcar una tarea como completada (al superar el 80 % del recorrido). No forma parte del APK ni lo ejecutan las pruebas; sirve como banco de pruebas visual.
+
+**Migración a Flet 1.1:** el script se escribió para una versión anterior y usaba APIs que ya no existen. Estos son los cambios aplicados:
+
+| Antes (Flet antiguo) | Ahora (Flet 1.1) | Por qué |
+|---|---|---|
+| `ft.alignment.center` | `ft.Alignment.CENTER` | El alias en minúsculas desapareció; `ft.Alignment` es un enum. |
+| `ft.Colors.BLACK26` | `ft.Colors.with_opacity(0.26, ft.Colors.BLACK)` | Los colores con alfa ya no tienen constantes propias; se componen con `with_opacity`. |
+| `e.delta_x` en `on_horizontal_drag_update` | `e.local_delta.x` (con guarda `is not None`) | `DragUpdateEvent` ya no expone `delta_x`; ahora trae `local_delta`, `global_delta` y `primary_delta` (objetos `Offset`). |
+| `page.open(ft.SnackBar(..., open=True))` | `page.show_dialog(ft.SnackBar(content=...))` | `Page.open` ya no existe; los diálogos se muestran con `show_dialog` y el `SnackBar` recibe el texto en `content`. |
+
+**Cómo se verificó:** se importó el módulo con `ft.run` sustituido por un doble, se simularon eventos de arrastre (`local_delta` de 400 px) y se comprobó que el botón queda en `max_desplazamiento + padding`, que `completada` pasa a `True`, que el texto cambia a "¡Tarea completada!" y que se dispara `on_complete`. Además se lanzó con `flet run scripts/test.py --web --port 8550` y respondió `HTTP 200`.
+
+---
+
+### 8.48 `tests/test_deslizar_completar.py` — el control deslizable (6 pruebas)
+
+**Propósito:** fijar la lógica de `DeslizarCompletar` sin depender de una página Flet montada. Se sustituye `update()` por un doble y se simula el ancho real y los eventos de arrastre.
+
+| Líneas | Prueba | Qué demuestra |
+|---|---|---|
+| 22-27 | `test_arrastre_corto_vuelve_al_inicio` | Un arrastre por debajo del 80 % no completa y devuelve el pulsador a la izquierda. |
+| 30-38 | `test_arrastre_largo_completa_y_avisa` | Un arrastre largo completa, llama a `on_complete`, cambia el texto y deja el pulsador al final. |
+| 41-45 | `test_completada_al_crear_se_muestra_en_verde` | Una tarea ya completada se pinta como completada y con el pulsador a la derecha. |
+| 48-55 | `test_arrastre_izquierda_reabre` | Arrastrar el pulsador al extremo izquierdo reabre y llama a `on_reabrir`. |
+| 58-66 | `test_arrastre_izquierda_corto_mantiene_completada` | Un arrastre izquierdo corto no reabre y devuelve el pulsador a la derecha. |
+| 69-73 | `test_redimensionar_mantiene_el_pulsador_al_final` | Al cambiar el ancho, el pulsador completado sigue pegado al extremo derecho. |
+
+**Cómo se simulan los eventos:** `_Arrastre` es un doble mínimo con `local_delta = ft.Offset(dx, 0)`. El ancho se inyecta llamando a `_al_cambiar_tamano(SimpleNamespace(width=300))`, que es exactamente lo que Flet envía en `on_size_change`.
+
+**Regla de la prueba manual:** al probar con `flet run --web`, Flet abre además un navegador visible. Si se mueve el ratón o se arrastra en esa ventana, los eventos llegan a esa sesión y pueden modificar la base de datos temporal. Para capturas o pruebas automáticas conviene usar una base aparte (`CAOS_DB_PATH=/tmp/...`) y no interactuar con la ventana abierta por Flet.
+
+**Verificación de extremo a extremo (CDP):** con `BROWSER=true` se lanzó `flet run main.py --web --port 8561` y un Chromium headless con `--remote-debugging-port=9232`, usando `CAOS_DB_PATH=/tmp/caos_e2e.db`. Se enviaron arrastres reales con `Input.dispatchMouseEvent` sobre el pulsador y se consultó SQLite después de cada gesto:
+
+| Acción | Estado de `Revisar responsive en móvil` | Estado de `Leer 20 páginas al día` |
+|---|---|---|
+| Arrastrar a la derecha desde el pulsador pendiente hasta x≈420 | `1` (completada) | `1` (sin cambios) |
+| Arrastrar a la izquierda desde el pulsador derecho hasta x≈54 | `0` (reabierta) | `1` (sin cambios) |
+
+Esto confirma que el gesto derecho completa, el gesto izquierdo reabre y cada tarjeta solo afecta a su propia tarea. La captura posterior mostró ambas barras en verde con el texto "Completada · desliza para reabrir".
+
+**Lección de coordenadas:** el pulsador completado queda en el extremo derecho (~x=450 en un viewport de 500 px). Para reabrir hay que iniciar el arrastre exactamente sobre el pulsador, no sobre la pista; de lo contrario Flet no inicia el gesto y la tarea permanece completada.
+
+---
+
+### 8.49 `tests/test_tema_pastel.py` — contrato visual del tema (2 pruebas)
+
+**Propósito:** evitar que la identidad visual se rompa sin darse cuenta. Comprueba que la página usa tema claro, que registra Orbitron Bold y que cada prioridad tiene su propio trío de color.
+
+| Líneas | Prueba | Qué demuestra |
+|---|---|---|
+| 16-23 | `test_configurar_pagina_usa_tema_claro_y_fuente_orbitron` | `configurar_pagina` activa `ThemeMode.LIGHT`, aplica `COLOR_FONDO` y registra `"Orbitron"` apuntando a `Orbitron-Bold.ttf`. |
+| 26-38 | `test_cada_prioridad_tiene_fondo_borde_y_resplandor_propios` | Las cuatro prioridades tienen fondos, bordes y resplandores distintos; además fija los fondos pastel exactos de P1–P4. |
+
+**Cómo se prueba sin ventana:** `configurar_pagina` solo asigna atributos a la página, así que se usa un `SimpleNamespace(window=SimpleNamespace())`. No hace falta iniciar Flet ni Flutter.
+
+**Verificación visual:** con `CAOS_DB_PATH=/tmp/caos_pastel.db` y cuatro tareas (una por prioridad, P4 completada) se lanzó la app en web headless y se capturaron dos pantallas. Se confirmó: fondo lavanda, título `CAOS` en Orbitron 700, P1 rojo pastel, P2 amarillo, P3 celeste, P4 gris, cada tarjeta con su halo, y la barra de completar verde pastel en P4.
 
 ---
 
@@ -2593,7 +2720,7 @@ Pero como ya limpias con `split/join`, esa condición nunca se cumpliría. La li
 
 Era el bug de `expand=True` dentro de un `Row(wrap=True)`. Ya está corregido en `tareas_view.py:251-262`: la descripción va en su propia línea, no dentro del `Row` de metadatos. Si vuelve a aparecer, revisa que ningún control expandible esté dentro de una fila con `wrap`.
 
-También puede aparecer un rectángulo gris si un `ft.Icon` recibe un texto en vez de una constante. En Flet 1.1, `ft.Icon("task_alt")` **no lanza un error en Python**, pero el cliente Flutter no puede interpretarlo y dibuja su marcador gris de error en lugar del contenido. Usa siempre `ft.Icons.TASK_ALT` (o `ft.CupertinoIcons.*`), nunca el nombre como string. Ocurrió justo eso en los estados vacíos de tareas, proyectos y notas; se corrigió en `tareas_view.py:194-200`, `deadlines_view.py:77-83` y `notas_view.py:92-98`.
+También puede aparecer un rectángulo gris si un `ft.Icon` recibe un texto en vez de una constante. En Flet 1.1, `ft.Icon("task_alt")` **no lanza un error en Python**, pero el cliente Flutter no puede interpretarlo y dibuja su marcador gris de error en lugar del contenido. Usa siempre `ft.Icons.TASK_ALT` (o `ft.CupertinoIcons.*`), nunca el nombre como string. Ocurrió justo eso en los estados vacíos de tareas, Deadlines y notas; se corrigió en `tareas_view.py:194-200`, `deadlines_view.py:77-83` y `notas_view.py:92-98`.
 
 ### `can't subtract offset-naive and offset-aware datetimes`
 
@@ -2681,27 +2808,30 @@ Cierra la app y borra `caos_local.db`, `caos_local.db-wal` y `caos_local.db-shm`
 | `src/shared/infrastructure/connectivity.py` | 14-29 | Sonda TCP de Internet. |
 | `src/shared/infrastructure/settings_repository.py` | 14-62 | Credenciales guardadas en el dispositivo. |
 | `src/shared/infrastructure/turso_client.py` | 41-169 | Pipeline HTTP y lectura de filas. |
-| `src/shared/presentation/theme.py` | 20-36 | Tema y ventana. |
-| `src/shared/presentation/widgets.py` | 52-382 | Componentes visuales (incluye `selector_fecha`, `selector_periodo` y `actualizar_selector_periodo`). |
-| `src/shared/presentation/effects.py` | 26-91 | Sonido y animación. |
+| `src/shared/presentation/theme.py` | 10-43 | Paleta pastel, fuente Orbitron, tema claro y ventana. |
+| `src/shared/presentation/widgets.py` | 47-660 | Componentes visuales, colores pastel por prioridad, `tarjeta()` con halo, `DeslizarCompletar`, selectores y campos. |
+| `src/shared/presentation/effects.py` | 27-158 | Sonido, animación de tarjeta y overlay pastel del 100 %. |
 | `src/shared/presentation/app_context.py` | 28-79 | Composition root. |
-| `src/shared/presentation/shell.py` | 174-213, 216-456 | Navegación, progreso, sync manual y credenciales. |
+| `src/shared/presentation/shell.py` | 99-236, 238-478 | Cabecera Orbitron, progreso pastel, navegación, sync manual y credenciales. |
 | `src/domains/tareas/models/tarea.py` | 20-121 | Reglas de tarea, incluida `fecha` y `en_periodo`. |
 | `src/domains/tareas/models/value_objects.py` | 14-58 | Eisenhower. |
-| `src/domains/tareas/application/tarea_service.py` | 46-162 | Casos de uso y filtro por periodo. |
+| `src/domains/tareas/application/tarea_service.py` | 46-176 | Casos de uso, progreso diario y comprobación del 100 %. |
 | `src/domains/tareas/infrastructure/sqlite_tarea_repository.py` | 18-144 | SQL de tareas. |
-| `src/domains/tareas/presentation/tareas_view.py` | 51-452 | UI de tareas con formulario completo y filtro de periodo. |
+| `src/domains/tareas/presentation/tareas_view.py` | 47-477 | UI de tareas, tarjetas pastel por prioridad, formulario completo, filtro de periodo, deslizable y celebración del 100 %. |
 | `src/domains/deadlines/models/deadline.py` | 23-103 | Reglas de proyecto. |
 | `src/domains/deadlines/application/deadline_service.py` | 51-155 | Casos de uso, progreso y filtro por periodo. |
-| `src/domains/deadlines/infrastructure/sqlite_deadline_repository.py` | 17-129 | SQL de proyectos. |
-| `src/domains/deadlines/presentation/deadlines_view.py` | 44-414 | UI de proyectos con filtro de periodo. |
+| `src/domains/deadlines/infrastructure/sqlite_deadline_repository.py` | 17-129 | SQL de Deadlines. |
+| `src/domains/deadlines/presentation/deadlines_view.py` | 44-414 | UI de Deadlines con filtro de periodo. |
 | `src/domains/notas/models/nota.py` | 21-72 | Reglas de nota. |
 | `src/domains/notas/application/nota_service.py` | 18-80 | Casos de uso. |
 | `src/domains/notas/infrastructure/sqlite_nota_repository.py` | 17-131 | SQL de notas. |
 | `src/domains/notas/presentation/notas_view.py` | 39-323 | UI de notas. |
 | `tests/conftest.py` | 21-61 | Fixtures. |
+| `tests/test_deslizar_completar.py` | 1-75 | Lógica del control deslizable. |
+| `tests/test_tema_pastel.py` | 1-38 | Contrato visual: tema claro, Orbitron y colores por prioridad. |
 | `scripts/capture_ui.py` | 54-241 | Capturas. |
 | `scripts/generate_sound.py` | 13-48 | Sonido. |
+| `scripts/test.py` | 4-142 | Demo de gesto deslizar para completar (Flet 1.1). |
 
 ---
 
@@ -2709,7 +2839,7 @@ Cierra la app y borra `caos_local.db`, `caos_local.db-wal` y `caos_local.db-shm`
 
 ### Ejercicio 1: cambia el color de acento
 
-Abre `src/shared/presentation/theme.py:11` y cambia `COLOR_ACENTO` por otro hexadecimal. Ejecuta la app. Observa cuántos sitios cambian sin tocar nada más. **Objetivo:** entender la ventaja de centralizar constantes.
+Abre `src/shared/presentation/theme.py:14` y cambia `COLOR_ACENTO` por otro hexadecimal. Ejecuta la app. Observa cuántos sitios cambian sin tocar nada más. **Objetivo:** entender la ventaja de centralizar constantes.
 
 ### Ejercicio 2: añade una prioridad por defecto distinta
 
@@ -2737,19 +2867,187 @@ En `NotasView`, añade un botón que cree una nota con título "Idea rápida" y 
 
 ---
 
+
+
+### 8.50 `scripts/test.py` — demo de gesto "deslizar para completar" (Flet 1.1)
+
+**Propósito:** prototipo independiente de la app que muestra cómo arrastrar un botón dentro de un carril para marcar una tarea como completada (al superar el 80 % del recorrido). No forma parte del APK ni lo ejecutan las pruebas; sirve como banco de pruebas visual.
+
+**Migración a Flet 1.1:** el script se escribió para una versión anterior y usaba APIs que ya no existen. Estos son los cambios aplicados:
+
+| Antes (Flet antiguo) | Ahora (Flet 1.1) | Por qué |
+|---|---|---|
+| `ft.alignment.center` | `ft.Alignment.CENTER` | El alias en minúsculas desapareció; `ft.Alignment` es un enum. |
+| `ft.Colors.BLACK26` | `ft.Colors.with_opacity(0.26, ft.Colors.BLACK)` | Los colores con alfa ya no tienen constantes propias; se componen con `with_opacity`. |
+| `e.delta_x` en `on_horizontal_drag_update` | `e.local_delta.x` (con guarda `is not None`) | `DragUpdateEvent` ya no expone `delta_x`; ahora trae `local_delta`, `global_delta` y `primary_delta` (objetos `Offset`). |
+| `page.open(ft.SnackBar(..., open=True))` | `page.show_dialog(ft.SnackBar(content=...))` | `Page.open` ya no existe; los diálogos se muestran con `show_dialog` y el `SnackBar` recibe el texto en `content`. |
+
+**Cómo se verifica:** se importó el módulo con `ft.run` sustituido por un doble, se simularon eventos de arrastre (`local_delta` de 400 px) y se comprobó que el botón queda en `max_desplazamiento + padding`, que `completada` pasa a `True`, que el texto cambia a "¡Tarea completada!" y que se dispara `on_complete`. Además se lanzó con `flet run scripts/test.py --web --port 8550` y respondió `HTTP 200`.
+
+---
+
+### 8.48 `tests/test_deslizar_completar.py` — el control deslizable (6 pruebas)
+
+| Líneas | Prueba | Qué demuestra |
+|---|---|---|
+| 22-27 | `test_arrastre_corto_vuelve_al_inicio` | Un arrastre por debajo del 80 % no completa y devuelve el pulsador a la izquierda. |
+| 30-38 | `test_arrastre_largo_completa_y_avisa` | Un arrastre largo completa, llama a `on_complete`, cambia el texto y deja el pulsador al final. |
+| 41-45 | `test_completada_al_crear_se_muestra_en_verde` | Una tarea ya completada se pinta como completada y con el pulsador a la derecha. |
+| 48-55 | `test_arrastre_izquierda_reabre` | Arrastrar el pulsador al extremo izquierdo reabre y llama a `on_reabrir`. |
+| 58-66 | `test_arrastre_izquierda_corto_mantiene_completada` | Un arrastre izquierdo corto no reabre y devuelve el pulsador a la derecha. |
+| 69-73 | `test_redimensionar_mantiene_el_pulsador_al_final` | Al cambiar el ancho, el pulsador completado sigue pegado al extremo derecho. |
+
+**Cómo se simulan los eventos:** `_Arrastre` es un doble mínimo con `local_delta = ft.Offset(dx, 0)`. El ancho se inyecta llamando a `_al_cambiar_tamano(SimpleNamespace(width=300))`, que es exactamente lo que Flet envía en `on_size_change`.
+
+---
+
+### 8.49 `tests/test_tema_pastel.py` — contrato visual del tema (2 pruebas)
+
+| Líneas | Prueba | Qué demuestra |
+|---|---|---|
+| 16-23 | `test_configurar_pagina_usa_tema_claro_y_fuente_orbitron` | `configurar_pagina` activa `ThemeMode.LIGHT`, aplica `COLOR_FONDO` y registra `"Orbitron"` apuntando a `Orbitron-Bold.ttf`. |
+| 26-38 | `test_cada_prioridad_tiene_fondo_borde_y_resplandor_propios` | Las cuatro prioridades tienen fondos, bordes y resplandores distintos; además fija los fondos pastel exactos de P1–P4. |
+
+**Cómo se prueba sin ventana:** `configurar_pagina` solo asigna atributos a la página, así que se usa un `SimpleNamespace(window=SimpleNamespace())`. No hace falta iniciar Flet ni Flutter.
+
+**Verificación visual:** con `CAOS_DB_PATH=/tmp/caos_pastel.db` y cuatro tareas (una por prioridad, P4 completada) se lanzó la app en web headless y se capturaron dos pantallas. Se confirmó: fondo lavanda, título `CAOS` en Orbitron 700, P1 rojo pastel, P2 amarillo, P3 celeste, P4 gris, cada tarjeta con su halo, y la barra de completar verde pastel en P4.
+
+---
+
+## 8.51 Urgencia en deadlines: Deadlines vencidos o con < 2 días quedan en rojo pastel
+
+En `DeadlinesView._tarjeta` se añade la variable `urgencia`:
+
+```python
+urgencia = (
+    not deadline.completado
+    and dias is not None
+    and dias <= UMBRAL_URGENCIA_DIAS   # 2 días
+)
+```
+
+- **Completado** → acento `COLOR_EXITO` (verde menta), fondo oscuro, halo verde.
+- **Urgente (<= 2 días)** → acento `COLOR_PELIGRO` (rosa/coral), borde rosado, halo rosa pastel `COLOR_PELIGRO`.
+- **Normal** → acento `COLOR_ACENTO` (lila pastel), borde lilac `COLOR_BORDE`, halo blanco.
+
+La tarjeta de proyecto tiene **superficie oscura** (`COLOR_SUPERFICIE`), con una **banda vertical de estado a la izquierda** (un contenedor de 4 px con color del acento) y, cuando hay urgencia, un borde rosado y un halo pastel. Esto la diferencia claramente de las tarjetas de tareas (fondo pastel claro).
+
+---
+
+### 8.21 UI de tareas (tareas_view): drag-to-complete, tarjetas pastel por prioridad y 100 %
+
+- Reemplazado el `ft.Checkbox` por el widget `DeslizarCompletar`: arrastrar el pulsador hasta el final completa la tarea; arrastrar hacia la izquierda la reabre.
+- Tarjetas por prioridad con fondo/borde/resplandor propios mediante `estilo_tarjeta_prioridad()`:
+  - P1: fondo rojo pastel `#FFD1D8`, borde rosa `#F29AAC`, halo rosa `#F49AB0`
+  - P2: fondo amarillo `#FFF2B8`, borde amarillo `#E5C45C`, halo amarillo `#EFD16A`
+  - P3: fondo celeste `#CFEAFF`, borde celeste `#82C7EF`, halo celeste `#83CBF3`
+  - P4: fondo gris `#E9EAEE`, borde gris `#BFC3CD`, halo gris `#C5C9D4`
+- Título P1 en W800, otros en W700; si completada, tachado en COLOR_TEXTO_SUAVE.
+- Eliminar ahora usa un `AlertDialog` (no un SnackBar) para evitar fricción.
+- Corregida la regla de la descripción (saca el `Row(wrap=True)` que rompía el layout).
+- Importaciones limpias (quitar `COLOR_SUPERFICIE`, `COLOR_SUPERFICIE_ALT`, `COLOR_TEXTO`).
+
+---
+
+### 8.22 Shell: progreso de día con degradado pastel oscuro
+
+La barra de progreso del marco principal (`AppShell._progreso`) ahora usa un degradado pastel oscuro `COLOR_TEXTO_TARJETA → COLOR_ACENTO_SUAVE` sobre fondo oscuro, texto `COLOR_TEXTO_TARJETA` (gris oscuro) y margen lavanda `COLOR_BORDE`. La barra de porcentaje es verde pastel `COLOR_ACENTO_2` y el título "Progreso de hoy" en W700.
+
+---
+
+## 9. El esquema SQL explicado
+
+El esquema local está en `src/shared/infrastructure/database.py:11-65`. Vamos a leerlo como si fuera la primera vez que ves SQL.
+
+
+
+### 8.50 `scripts/test.py` — demo de gesto "deslizar para completar" (Flet 1.1)
+
+**Propósito:** prototipo independiente de la app que muestra cómo arrastrar un botón dentro de un carril para marcar una tarea como completada (al superar el 80 % del recorrido). No forma parte del APK ni lo ejecutan las pruebas; sirve como banco de pruebas visual.
+
+**Migración a Flet 1.1:** el script se escribió para una versión anterior y usaba APIs que ya no existen. Estos son los cambios aplicados:
+
+| Antes (Flet antiguo) | Ahora (Flet 1.1) | Por qué |
+|---|---|---|
+| `ft.alignment.center` | `ft.Alignment.CENTER` | El alias en minúsculas desapareció; `ft.Alignment` es un enum. |
+| `ft.Colors.BLACK26` | `ft.Colors.with_opacity(0.26, ft.Colors.BLACK)` | Los colores con alfa ya no tienen constantes propias; se componen con `with_opacity`. |
+| `e.delta_x` en `on_horizontal_drag_update` | `e.local_delta.x` (con guarda `is not None`) | `DragUpdateEvent` ya no expone `delta_x`; ahora trae `local_delta`, `global_delta` y `primary_delta` (objetos `Offset`). |
+| `page.open(ft.SnackBar(..., open=True))` | `page.show_dialog(ft.SnackBar(content=...))` | `Page.open` ya no existe; los diálogos se muestran con `show_dialog` y el `SnackBar` recibe el texto en `content`. |
+
+**Cómo se verifica:** se importó el módulo con `ft.run` sustituido por un doble, se simularon eventos de arrastre (`local_delta` de 400 px) y se comprobó que el botón queda en `max_desplazamiento + padding`, que `completada` pasa a `True`, que el texto cambia a "¡Tarea completada!" y que se dispara `on_complete`. Además se lanzó con `flet run scripts/test.py --web --port 8550` y respondió `HTTP 200`.
+
+---
+
+### 8.48 `tests/test_deslizar_completar.py` — el control deslizable (6 pruebas)
+
+| Líneas | Prueba | Qué demuestra |
+|---|---|---|
+| 22-27 | `test_arrastre_corto_vuelve_al_inicio` | Un arrastre por debajo del 80 % no completa y devuelve el pulsador a la izquierda. |
+| 30-38 | `test_arrastre_largo_completa_y_avisa` | Un arrastre largo completa, llama a `on_complete`, cambia el texto y deja el pulsador al final. |
+| 41-45 | `test_completada_al_crear_se_muestra_en_verde` | Una tarea ya completada se pinta como completada y con el pulsador a la derecha. |
+| 48-55 | `test_arrastre_izquierda_reabre` | Arrastrar el pulsador al extremo izquierdo reabre y llama a `on_reabrir`. |
+| 58-66 | `test_arrastre_izquierda_corto_mantiene_completada` | Un arrastre izquierdo corto no reabre y devuelve el pulsador a la derecha. |
+| 69-73 | `test_redimensionar_mantiene_el_pulsador_al_final` | Al cambiar el ancho, el pulsador completado sigue pegado al extremo derecho. |
+
+**Cómo se simulan los eventos:** `_Arrastre` es un doble mínimo con `local_delta = ft.Offset(dx, 0)`. El ancho se inyecta llamando a `_al_cambiar_tamano(SimpleNamespace(width=300))`, que es exactamente lo que Flet envía en `on_size_change`.
+
+---
+
+### 8.49 `tests/test_tema_pastel.py` — contrato visual del tema (2 pruebas)
+
+| Líneas | Prueba | Qué demuestra |
+|---|---|---|
+| 16-23 | `test_configurar_pagina_usa_tema_claro_y_fuente_orbitron` | `configurar_pagina` activa `ThemeMode.LIGHT`, aplica `COLOR_FONDO` y registra `"Orbitron"` apuntando a `Orbitron-Bold.ttf`. |
+| 26-38 | `test_cada_prioridad_tiene_fondo_borde_y_resplandor_propios` | Las cuatro prioridades tienen fondos, bordes y resplandores distintos; además fija los fondos pastel exactos de P1–P4. |
+
+**Cómo se prueba sin ventana:** `configurar_pagina` solo asigna atributos a la página, así que se usa un `SimpleNamespace(window=SimpleNamespace())`. No hace falta iniciar Flet ni Flutter.
+
+**Verificación visual:** con `CAOS_DB_PATH=/tmp/caos_pastel.db` y cuatro tareas (una por prioridad, P4 completada) se lanzó la app en web headless y se capturaron dos pantallas. Se confirmó: fondo lavanda, título `CAOS` en Orbitron 700, P1 rojo pastel, P2 amarillo, P3 celeste, P4 gris, cada tarjeta con su halo, y la barra de completar verde pastel en P4.
+
+---
+
+
+En `DeadlinesView._tarjeta` se añade la variable `urgencia`:
+
+```python
+urgencia = (
+    not deadline.completado
+    and dias is not None
+    and dias <= UMBRAL_URGENCIA_DIAS   # 2 días
+)
+```
+
+- **Completado** → acento `COLOR_EXITO` (verde menta), fondo oscuro, halo verde.
+- **Urgente (<= 2 días)** → acento `COLOR_PELIGRO` (rosa/coral), borde rosado, halo rosa pastel `COLOR_PELIGRO`.
+- **Normal** → acento `COLOR_ACENTO` (lila pastel), borde lilac `COLOR_BORDE`, halo blanco.
+
+La tarjeta de proyecto tiene **superficie oscura** (`COLOR_SUPERFICIE`), con una **banda vertical de estado a la izquierda** (un contenedor de 4 px con color del acento) y, cuando hay urgencia, un borde rosado y un halo pastel. Esto la diferencia claramente de las tarjetas de tareas (fondo pastel claro).
+
+---
+
+### 8.21 UI de tareas (tareas_view): drag-to-complete, tarjetas pastel por prioridad y 100 %
+
+- Reemplazado el `ft.Checkbox` por el widget `DeslizarCompletar`: arrastrar el pulsador hasta el final completa la tarea; arrastrar hacia la izquierda la reabre.
+- Tarjetas por prioridad con fondo/borde/resplandor propios mediante `estilo_tarjeta_prioridad()`:
+  - P1: fondo rojo pastel `#FFD1D8`, borde rosa `#F29AAC`, halo rosa `#F49AB0`
+  - P2: fondo amarillo `#FFF2B8`, borde amarillo `#E5C45C`, halo amarillo `#EFD16A`
+  - P3: fondo celeste `#CFEAFF`, borde celeste `#82C7EF`, halo celeste `#83CBF3`
+  - P4: fondo gris `#E9EAEE`, borde gris `#BFC3CD`, halo gris `#C5C9D4`
+- Título P1 en W800, otros en W700; si completada, tachado en COLOR_TEXTO_SUAVE.
+- Eliminar ahora usa un `AlertDialog` (no un SnackBar) para evitar fricción.
+- Corregida la regla de la descripción (saca el `Row(wrap=True)` que rompía el layout).
+- Importaciones limpias (quitar `COLOR_SUPERFICIE`, `COLOR_SUPERFICIE_ALT`, `COLOR_TEXTO`).
+
+---
+
+### 8.22 Shell: progreso de día con degradado pastel oscuro
+
+La barra de progreso del marco principal (`AppShell._progreso`) ahora usa un degradado pastel oscuro `COLOR_TEXTO_TARJETA → COLOR_ACENTO_SUAVE` sobre fondo oscuro, texto `COLOR_TEXTO_TARJETA` (gris oscuro) y margen lavanda `COLOR_BORDE`. La barra de porcentaje es verde pastel `COLOR_ACENTO_2` y el título "Progreso de hoy" en W700.
+
+---
+
+## 9. El esquema SQL explicado
+
+El esquema local está en `src/shared/infrastructure/database.py:11-65`. Vamos a leerlo como si fuera la primera vez que ves SQL.
+
 ## Resumen final
-
-Ya conoces el proyecto completo:
-
-- **`models/`** contiene las reglas y no sabe nada de Flet ni SQLite.
-- **`application/`** orquesta casos de uso, valida existencia y publica eventos.
-- **`infrastructure/`** implementa los puertos con SQLite y Turso.
-- **`presentation/`** dibuja la UI y llama a los casos de uso.
-- **`AppContext`** es el único lugar donde se ensambla todo.
-- **`EventBus`** desacopla las vistas.
-- **`synced` y `deleted`** hacen posible el offline-first.
-- **Turso** recibe un pipeline ordenado y solo se marca `synced=1` si todo salió bien.
-
-Si entiendes el recorrido "clic → caso de uso → modelo → repositorio → SQLite → evento → vista", entiendes el 80 % de la app. El resto son detalles de Flet y de SQL que ya puedes consultar en las secciones anteriores.
-
-**Siguiente paso recomendado:** abre `src/domains/tareas/presentation/tareas_view.py` junto a este documento y sigue el recorrido de la sección 6.1 señalando cada línea. Después haz el ejercicio 5. Aprenderás más escribiendo una prueba pequeña que leyendo diez páginas.
